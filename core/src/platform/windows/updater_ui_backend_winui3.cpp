@@ -29,6 +29,7 @@
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Microsoft.UI.h>
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
@@ -826,6 +827,7 @@ class WinUi3Backend final : public UiBackend {
     // must run after that redraw, otherwise draining it could reopen the closed window.
     {
       std::lock_guard<std::mutex> lock(pending_mutex_);
+      if (stopping_) return;
       if (kind == Work::kDraw && last_pending_is_draw_ && !pending_.empty()) {
         pending_.back() = std::move(work);
       } else {
@@ -947,6 +949,20 @@ class WinUi3Backend final : public UiBackend {
   }
 
   void BuildWindow(WindowState& state, WindowKind kind, const UiContent& content) {
+    if (!shutdown_handler_.value) {
+      // The process-wide backend outlives the host's XAML thread. Release our
+      // windows on that thread before the framework dismantles its compositor.
+      // No UI action is reported: exit is not an answer to a permission prompt.
+      auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+      shutdown_handler_ = queue.ShutdownStarting([this](auto&&, auto&&) {
+        {
+          std::lock_guard<std::mutex> lock(pending_mutex_);
+          stopping_ = true;
+          pending_.clear();
+        }
+        RunGuarded([this] { CloseAll(); });
+      });
+    }
     state.kind = kind;
     state.window = xaml::Window();
     state.window.Title(winrt::to_hstring(content.window_title));
@@ -1543,6 +1559,8 @@ class WinUi3Backend final : public UiBackend {
   mutable std::mutex probe_mutex_;
   mutable DWORD ui_thread_id_ = 0;
   std::mutex pending_mutex_;
+  winrt::event_token shutdown_handler_{};
+  bool stopping_ = false;
   std::deque<std::function<void()>> pending_;
   bool last_pending_is_draw_ = false;
   std::mutex sink_mutex_;
