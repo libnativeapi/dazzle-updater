@@ -15,6 +15,8 @@ import (
 	dazzleupdater "github.com/fastforgedev/dazzle/bindings/go"
 )
 
+const appName = "MyGoUpdaterExample"
+
 type action string
 
 const (
@@ -190,7 +192,7 @@ func (d *demo) view(c *ui.Context) {
 	busy := d.working != ""
 	ui.Column(c).Fill().Padding(24).Gap(14).Children(func() {
 		ui.Text(c, "Software updates").FontSize(28).Bold()
-		ui.Text(c, "dazzle updater · MyGo example").TextColor(c.Theme().TextMuted)
+		ui.Text(c, appName).TextColor(c.Theme().TextMuted)
 		ui.Column(c).Gap(8).Children(func() {
 			ui.Text(c, "Release index URL")
 			if ui.TextInput(c, &d.config.feed).Label("Feed address").Placeholder("https://example.com/myapp/releases.json").Disabled(busy || d.smoke).Changed() {
@@ -249,7 +251,7 @@ func run(config configuration, smoke bool) error {
 	var stopSmoke func()
 	mygo.App.WhenReady(func() {
 		d.win = mygo.NewWindow(mygo.WindowOptions{
-			Title: "dazzle updater — MyGo", Width: 800, Height: 680,
+			Title: appName, Width: 800, Height: 680,
 			MinWidth: 760, MinHeight: 600, Content: ui.View(d.view),
 		})
 		d.win.OnClose(func(e *mygo.CloseEvent) {

@@ -1,11 +1,24 @@
-import Combine
+import AppKit
 import DazzleUpdater
-import Foundation
+import SwiftUI
 
 public struct Configuration: Equatable, Sendable {
     public var feed: String
     public var version: String
     public var publicKey: String
+    public var accentColor: Color?
+
+    /// The colour panel can return Display P3 or grayscale. The native UI takes sRGB.
+    public var accentHex: String? {
+        guard let accentColor, let rgb = NSColor(accentColor).usingColorSpace(.sRGB) else { return nil }
+        func byte(_ channel: CGFloat) -> Int {
+            Int((min(1, max(0, channel)) * 255).rounded())
+        }
+        return String(
+            format: "#%02X%02X%02X",
+            byte(rgb.redComponent), byte(rgb.greenComponent), byte(rgb.blueComponent)
+        )
+    }
 
     public init(feed: String, version: String, publicKey: String) {
         self.feed = feed
@@ -29,6 +42,7 @@ public struct Configuration: Equatable, Sendable {
 public protocol UpdaterUIClient {
     var isVisible: Bool { get }
     func configure(_ configuration: Configuration)
+    func setAccentColor(_ hex: String?)
     func check(background: Bool) -> Bool
     func resetPreferences()
 }
@@ -43,7 +57,12 @@ public struct NativeUpdaterUIClient: UpdaterUIClient {
         Updater.shared.source = "release-index"
         Updater.shared.currentVersion = configuration.version.trimmingCharacters(in: .whitespacesAndNewlines)
         Updater.shared.publicKey = configuration.publicKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        UpdaterUI.shared.appName = "DazzleUpdater SwiftUI"
+        UpdaterUI.shared.appName = UpdaterModel.appName
+        setAccentColor(configuration.accentHex)
+    }
+
+    public func setAccentColor(_ hex: String?) {
+        UpdaterUI.shared.accentColor = hex
     }
 
     public func check(background: Bool) -> Bool {
@@ -57,6 +76,8 @@ public struct NativeUpdaterUIClient: UpdaterUIClient {
 /// It never runs Updater's check/download/install actions alongside that module.
 @MainActor
 public final class UpdaterModel: ObservableObject {
+    public static let appName = "SwiftUIUpdaterExample"
+
     @Published public private(set) var configuration: Configuration
     @Published public private(set) var isVisible = false
     @Published public private(set) var status = "Ready to open the native update window."
@@ -69,8 +90,14 @@ public final class UpdaterModel: ObservableObject {
 
     public func refresh() { isVisible = client.isVisible }
 
+    public func setAccentColor(_ color: Color?) {
+        guard configuration.accentColor != color else { return }
+        configuration.accentColor = color
+        client.setAccentColor(configuration.accentHex)
+    }
+
     public func edit(_ field: WritableKeyPath<Configuration, String>, _ value: String) {
-        guard !client.isVisible else { return }
+        guard !client.isVisible, configuration[keyPath: field] != value else { return }
         configuration[keyPath: field] = value
         status = "Configuration updated. Check for updates to use it."
     }

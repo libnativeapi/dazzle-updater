@@ -7,13 +7,21 @@ struct SwiftUIUpdaterExample: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("DazzleUpdater · SwiftUI", id: "updater") {
+        Window(UpdaterModel.appName, id: "updater") {
             ContentView(model: delegate.model)
                 .task { delegate.startDemoIfNeeded() }
         }
-        .defaultSize(width: 760, height: 360)
+        .defaultSize(width: 760, height: 408)
         .windowResizability(.contentMinSize)
         .commands {
+            // The update window can cover the form. Keep presets available while it is key.
+            CommandMenu("Accent Color") {
+                ForEach(ContentView.swatches, id: \.name) { swatch in
+                    Button(swatch.name) { delegate.model.setAccentColor(swatch.color) }
+                }
+                Divider()
+                Button("Use System Color") { delegate.model.setAccentColor(nil) }
+            }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { delegate.model.check() }
             }

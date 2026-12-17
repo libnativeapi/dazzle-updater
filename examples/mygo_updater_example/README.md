@@ -1,4 +1,4 @@
-# MyGo updater example
+# MyGoUpdaterExample
 
 A desktop application using [MyGo v0.7.4](https://github.com/egoist/mygo/tree/v0.7.4)
 and the [Go binding](../../bindings/go/README.md). MyGo draws the form, progress bar
@@ -15,7 +15,7 @@ From the workspace root:
 ```sh
 make mygo
 cd examples/mygo_updater_example
-go run .
+./build/MyGoUpdaterExample
 ```
 
 Enter the release index URL, current version and Ed25519 public key in the window, or

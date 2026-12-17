@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:dazzle_updater/dazzle_updater.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _appName = 'FlutterUpdaterExample';
 
 // The whole update flow in one screen: point dazzle_updater at a release index, embed the public
 // key your installers are signed with, then check, download and install.
@@ -19,7 +21,7 @@ class UpdaterExampleApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'dazzle updater',
+    title: _appName,
     theme: ThemeData(colorSchemeSeed: Colors.indigo),
     home: const UpdaterPage(),
   );
@@ -146,7 +148,7 @@ class _UpdaterPageState extends State<UpdaterPage> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('dazzle updater')),
+      appBar: AppBar(title: const Text(_appName)),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(

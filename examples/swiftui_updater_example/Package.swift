@@ -12,6 +12,9 @@ let package = Package(
             name: "SwiftUIUpdaterExample", dependencies: ["UpdaterDemo"],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
-        .testTarget(name: "UpdaterDemoTests", dependencies: ["UpdaterDemo"]),
+        .testTarget(
+            name: "UpdaterDemoTests",
+            dependencies: ["UpdaterDemo", .product(name: "DazzleUpdater", package: "swift")]
+        ),
     ]
 )

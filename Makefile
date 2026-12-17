@@ -84,7 +84,7 @@ flutter:
 # Build the MyGo desktop example (needs MyGo's Go toolchain; no desktop session)
 mygo:
 	cd bindings/go && go generate ./...
-	cd examples/mygo_updater_example && go build -o build/mygo_updater_example .
+	cd examples/mygo_updater_example && go build -o build/MyGoUpdaterExample .
 
 # Exercise the live MyGo window against a signed local feed (needs a desktop session)
 mygo-smoke: mygo

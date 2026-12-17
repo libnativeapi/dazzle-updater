@@ -38,7 +38,7 @@ def main():
     parser.add_argument("--smoke", action="store_true", help="open native windows and verify installation after you click through them")
     parser.add_argument("--scenario", choices=server_module.SCENARIOS, default="update")
     args = parser.parse_args()
-    app = HERE / "build/DazzleUpdaterSwiftUI.app"
+    app = HERE / "build/SwiftUIUpdaterExample.app"
     signer = ROOT / "core/build/tests/fixture_signer"
     if not app.is_dir() or not signer.is_file():
         parser.error("run make swiftui and build core's fixture_signer first (or use make swiftui-demo)")
@@ -47,7 +47,7 @@ def main():
         work = Path(temporary)
         identifier = "com.example.dazzle-swiftui-demo." + uuid.uuid4().hex
         server = server_module.TestServer(("127.0.0.1", 0), server_module.Fixture({}, {}), args.scenario)
-        running_app = work / "DazzleUpdaterSwiftUI.app"
+        running_app = work / app.name
         report = work / "smoke.json"
         try:
             keys = dict(line.split(" ", 1) for line in subprocess.check_output(
@@ -62,10 +62,10 @@ def main():
             if args.smoke:
                 settings["DazzleUpdaterDemoSmokeReport"] = str(report)
             configure(running_app, **settings)
-            replacement = work / "staging/DazzleUpdaterSwiftUI.app"
+            replacement = work / "staging" / app.name
             shutil.copytree(running_app, replacement)
             configure(replacement, CFBundleShortVersionString="2.0.0", CFBundleVersion="2.0.0")
-            package = work / "DazzleUpdaterSwiftUI-2.0.0.zip"
+            package = work / f"{app.stem}-2.0.0.zip"
             subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(replacement), str(package)], check=True)
             signature = subprocess.check_output([str(signer), "sign", keys["secret"], str(package)], text=True).strip()
             feed = work / "releases.json"
@@ -88,7 +88,7 @@ def main():
             # replace the signed demo's feed, version or key. Relaunch uses LaunchServices.
             environment = {key: value for key, value in os.environ.items() if not key.startswith("DAZZLE_DEMO_")}
             with (work / "app.log").open("w") as log:
-                process = subprocess.Popen([str(running_app / "Contents/MacOS/SwiftUIUpdaterExample")],
+                process = subprocess.Popen([str(running_app / "Contents/MacOS" / app.stem)],
                                            env=environment, stdout=log, stderr=log)
                 if args.smoke:
                     print("Click Install Update, then Install and Relaunch in the native window.", flush=True)
@@ -115,7 +115,7 @@ def main():
                     time.sleep(0.5)
         finally:
             # Match only this throwaway bundle, including a replacement launched by the installer.
-            executable = str(running_app / "Contents/MacOS/SwiftUIUpdaterExample")
+            executable = str(running_app / "Contents/MacOS" / app.stem)
             rows = subprocess.check_output(["ps", "-axo", "pid=,command="], text=True).splitlines()
             for row in rows:
                 parts = row.strip().split(None, 1)

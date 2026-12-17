@@ -10,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BINDING = ROOT / "bindings/swift"
+APP_NAME = "SwiftUIUpdaterExample"
 MINIMUM_MACOS = "13.0"  # Keep in sync with Package.swift's .macOS(.v13).
 
 
@@ -45,25 +46,25 @@ def main():
     run(*build_command)
     binary_dir = Path(subprocess.check_output(
         [*build_command, "--show-bin-path"], cwd=HERE, text=True).strip())
-    verify_build_version(binary_dir / "SwiftUIUpdaterExample", sdk_version)
+    verify_build_version(binary_dir / APP_NAME, sdk_version)
     native_library = BINDING / "build/lib/libDazzleUpdater.dylib"
     verify_build_version(native_library, sdk_version)
-    app = HERE / "build/DazzleUpdaterSwiftUI.app"
+    app = HERE / "build" / f"{APP_NAME}.app"
     if app.exists():
         shutil.rmtree(app)
-    executable = app / "Contents/MacOS/SwiftUIUpdaterExample"
+    executable = app / "Contents/MacOS" / APP_NAME
     frameworks = app / "Contents/Frameworks"
     executable.parent.mkdir(parents=True)
     frameworks.mkdir(parents=True)
-    shutil.copy2(binary_dir / "SwiftUIUpdaterExample", executable)
+    shutil.copy2(binary_dir / APP_NAME, executable)
     shutil.copy2(native_library, frameworks)
     # The distributed app must load its embedded library, even on this workstation.
     run("install_name_tool", "-delete_rpath", str(BINDING / "build/lib"), str(executable))
     with (app / "Contents/Info.plist").open("wb") as output:
         plistlib.dump({
             "CFBundleIdentifier": "com.example.dazzle-swiftui",
-            "CFBundleName": "DazzleUpdater SwiftUI",
-            "CFBundleDisplayName": "DazzleUpdater SwiftUI",
+            "CFBundleName": APP_NAME,
+            "CFBundleDisplayName": APP_NAME,
             "CFBundleExecutable": executable.name,
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": "1.0.0",

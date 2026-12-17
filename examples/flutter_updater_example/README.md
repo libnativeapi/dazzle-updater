@@ -1,4 +1,4 @@
-# flutter_updater_example
+# FlutterUpdaterExample
 
 A Flutter desktop app using the [Dart binding](../../bindings/dart/README.md): it points
 dazzle updater at a release index, embeds the signing key, and walks the whole flow — check,
@@ -10,8 +10,9 @@ as `Contents/Frameworks/dazzle_updater.framework` with no manual step.
 
 ## Run
 
-Requires a Flutter release with build hooks enabled by default (verified with Flutter
-3.47), plus the dazzle updater toolchain: CMake and a C++17 compiler.
+The locked `material_ui` dependency requires Flutter 3.47+ and Dart 3.13+. The
+example was verified with Flutter 3.50 and Dart 3.14. Building the native library
+also requires CMake and a C++17 compiler.
 
 ```bash
 flutter run -d macos

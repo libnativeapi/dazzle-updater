@@ -1,4 +1,4 @@
-# WinUI 3 updater UI example
+# WinUI3UpdaterExample
 
 A host application for dazzle updater's update windows on Windows. **The windows are the module's**:
 `core/src/platform/windows/updater_ui_backend_winui3.cpp` implements the same `UiBackend`
@@ -28,7 +28,7 @@ Windows App Runtime travels in the output.
 
 ```powershell
 dotnet build WinUI3UpdaterUiExample.csproj -c Release
-.\bin\Release\net9.0-windows10.0.26100.0\win-x64\DazzleUpdaterUiExample.exe
+.\bin\Release\net9.0-windows10.0.26100.0\win-x64\WinUI3UpdaterExample.exe
 ```
 
 `DAZZLE_DEMO_CHECK=1` makes the host check on launch, `DAZZLE_DEMO_CHECK=background` makes it

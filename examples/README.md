@@ -1,14 +1,15 @@
 # examples
 
 Complete apps built with a UI framework on top of one of the bindings. Each directory is
-named `<framework>_<module>_example`.
+named `<framework>_<module>_example`. The application name and build product use
+`<Framework>UpdaterExample`, preserving the framework’s capitalization.
 
 | Example | Framework | Binding | Platforms |
 | --- | --- | --- | --- |
-| [flutter_updater_example](flutter_updater_example) | Flutter | [Dart](../bindings/dart) | macOS |
-| [winui3_updater_ui_example](winui3_updater_ui_example) | WinUI 3 (Windows App SDK) | [C#](../bindings/csharp) | Windows |
-| [mygo_updater_example](mygo_updater_example) | MyGo native UI | [Go](../bindings/go) | macOS verified; Linux/Windows need native dependencies |
-| [swiftui_updater_example](swiftui_updater_example) | SwiftUI | [Swift](../bindings/swift) | macOS 13+ |
+| [FlutterUpdaterExample](flutter_updater_example) | Flutter | [Dart](../bindings/dart) | macOS |
+| [WinUI3UpdaterExample](winui3_updater_ui_example) | WinUI 3 (Windows App SDK) | [C#](../bindings/csharp) | Windows |
+| [MyGoUpdaterExample](mygo_updater_example) | MyGo native UI | [Go](../bindings/go) | macOS verified; Linux/Windows need native dependencies |
+| [SwiftUIUpdaterExample](swiftui_updater_example) | SwiftUI | [Swift](../bindings/swift) | macOS 13+ |
 
 The minimal per-module programs live next to the code they exercise:
 `core/examples/` (C++ and C) and each binding's own `example`/`examples` directory.

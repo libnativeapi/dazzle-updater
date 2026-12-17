@@ -1,4 +1,4 @@
-# SwiftUI host for native UpdaterUI
+# SwiftUIUpdaterExample
 
 A macOS 13+ SwiftUI application using the [Swift binding](../../bindings/swift/README.md)
 to open dazzle updater’s built-in **AppKit update windows**. SwiftUI provides only the
@@ -12,11 +12,11 @@ repository checkout.
 
 ```sh
 make swiftui
-open examples/swiftui_updater_example/build/DazzleUpdaterSwiftUI.app
+open examples/swiftui_updater_example/build/SwiftUIUpdaterExample.app
 ```
 
 The build explicitly enables `DAZZLE_WITH_UPDATER_UI=ON`, packages the executable and
-native dylib in a self-contained `.app`, applies an ad-hoc signature, and runs four host
+native dylib in a self-contained `.app`, applies an ad-hoc signature, and runs the host
 model tests. This local example is not sandboxed or notarized; distribution requires
 your own signing setup.
 
@@ -27,20 +27,34 @@ AppKit can adopt the current system appearance instead of treating the host as a
 application linked with the macOS 13 SDK. Select the latest installed Xcode to use
 the latest SDK; the SDK version is not hard-coded in the script.
 
-Enter a release index URL, current version and Ed25519 public key, then click
-**Check for updates…**. The host calls:
+The SwiftUI window uses large controls. With Xcode 26 or later, buttons and color
+swatches use Liquid Glass on macOS 26 and later. On macOS 13–15 the same actions
+use standard bordered buttons and plain color swatches.
+
+## Preview an accent color
+
+In **Accent color**, choose a preset or click the color well to open the macOS color
+panel. The icon and primary button preview the selection immediately. You can copy the
+displayed sRGB hex value. **Use system color** restores the default.
+
+To see the color in the native windows, enter a release index URL, current version and
+Ed25519 public key, then click **Check for updates…**. Change the color while the
+window is open to preview the buttons, links and progress bar. If the window covers
+the form, choose a preset or **Use System Color** from the **Accent Color** menu.
+The selection lasts until the example quits.
 
 ```swift
 ReleaseIndexSource.shared.url = feed
 Updater.shared.currentVersion = version
 Updater.shared.publicKey = publicKey
+UpdaterUI.shared.accentColor = configuration.accentHex  // nil follows the system
 UpdaterUI.shared.checkForUpdates()
 ```
 
 **Check in background** calls `checkForUpdatesInBackground()`, including the native
 first-run permission prompt and saved automatic-check/download preferences.
 **Reset preferences** calls `resetPreferences()`. While a native window is visible,
-configuration and reset controls are disabled; **Show update window** brings it forward.
+only the accent color remains editable in the form. **Show update window** brings it forward.
 The example never calls `Updater`’s blocking actions alongside `UpdaterUI`.
 
 The environment variables `DAZZLE_DEMO_FEED`, `DAZZLE_DEMO_PUBLIC_KEY` and
@@ -79,7 +93,7 @@ server, files, cache and update preferences. Rerun the demo to start again at 1.
 ## Verification
 
 ```sh
-make swiftui        # Build, code-sign verification and four host model tests
+make swiftui        # Build, code-sign verification and host model tests
 make swiftui-smoke  # Interactive native-window install verification
 ```
 
@@ -88,7 +102,7 @@ Install and Relaunch within three minutes.** The script passes only after the on
 bundle reports 2.0.0 and a new process reports a successful launch. The test operates
 only on its disposable application. It is intentionally separate from `make test`.
 
-Model tests cover foreground/background forwarding to UpdaterUI, preserving configuration
+Model tests cover color conversion and reset, foreground/background forwarding to UpdaterUI, preserving configuration
 while a native window is open, preference reset and unavailable-UI reporting. The core
 and Swift binding tests cover underlying update and signature operations.
 
