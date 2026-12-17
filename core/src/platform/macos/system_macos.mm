@@ -1,5 +1,6 @@
 #include "../../foundation/system.h"
 
+#import <CoreServices/CoreServices.h>
 #import <Foundation/Foundation.h>
 
 #include <unistd.h>
@@ -274,6 +275,34 @@ bool InstallDownloadedUpdate(const std::string& downloaded_path, const std::stri
     return fail("installer", helper_error);
   }
   return true;
+}
+
+bool OpenExternalUrl(const std::string& url, std::string* error, std::string* error_code) {
+  @autoreleasepool {
+    NSString* raw = ToNSString(url);
+    NSURL* target = raw ? [NSURL URLWithString:raw] : nil;
+    if (!target) {
+      if (error) {
+        *error = "cannot parse store url";
+      }
+      if (error_code) {
+        *error_code = "store-open";
+      }
+      return false;
+    }
+    const OSStatus status = LSOpenCFURLRef((CFURLRef)target, nullptr);
+    if (status != noErr) {
+      if (error) {
+        *error = "cannot open store url (OSStatus " + std::to_string(static_cast<int>(status)) +
+                 ")";
+      }
+      if (error_code) {
+        *error_code = "store-open";
+      }
+      return false;
+    }
+    return true;
+  }
 }
 
 }  // namespace dazzle_updater

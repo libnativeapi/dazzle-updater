@@ -20,12 +20,15 @@ struct Outcome {
 
 Outcome Run(const std::string& document, const std::string& current_version = "1.0.0",
             const std::string& platform = "macos", const std::string& arch = "arm64",
-            const std::string& system_version = "14.5") {
+            const std::string& system_version = "14.5", const std::string& channel = "stable",
+            const std::string& distribution = "standalone") {
   UpdateQuery query;
   query.current_version = current_version;
   query.platform = platform;
   query.arch = arch;
   query.system_version = system_version;
+  query.channel = channel;
+  query.distribution = distribution;
   Outcome outcome;
   outcome.ok = ParseReleaseIndex(document, query, &outcome.release, &outcome.found, &outcome.error,
                                  &outcome.error_code);
@@ -162,4 +165,166 @@ DAZZLE_TEST(release_index_rejects_an_invalid_current_version) {
   const Outcome outcome = Run(kTwoReleases, "not a version");
   EXPECT_FALSE(outcome.ok);
   EXPECT_EQ(outcome.error_code, std::string("invalid-version"));
+}
+
+DAZZLE_TEST(release_index_selects_by_channel_and_distribution_intersection) {
+  const char* const document = R"json({
+    "schema": 1,
+    "releases": [
+      {
+        "version": "1.2.0",
+        "channel": "stable",
+        "releaseNotes": "Standalone 1.2.0",
+        "assets": [
+          {"platform": "windows", "arch": "x64", "url": "https://example.com/1.2.0.exe",
+           "format": "exe", "signature": "c2lnMTI="},
+          {"platform": "macos", "arch": "arm64", "url": "https://example.com/1.2.0.zip",
+           "format": "zip", "signature": "c2lnMTI="}
+        ]
+      },
+      {
+        "version": "1.1.0",
+        "channel": "stable",
+        "releaseNotes": "Multi-distribution 1.1.0",
+        "distributions": [
+          {"distribution": "standalone"},
+          {"distribution": "appstore", "platform": "macos", "storeAppId": "6448123456"},
+          {"distribution": "msstore", "platform": "windows", "storeAppId": "9NBLGGH4NNS1"}
+        ],
+        "assets": [
+          {"platform": "windows", "arch": "x64", "url": "https://example.com/1.1.0.exe",
+           "format": "exe", "signature": "c2lnMTE="},
+          {"platform": "macos", "arch": "arm64", "url": "https://example.com/1.1.0.zip",
+           "format": "zip", "signature": "c2lnMTE="}
+        ]
+      },
+      {
+        "version": "2.0.0-beta.1",
+        "channel": "beta",
+        "distribution": "testflight",
+        "storeUrl": "https://testflight.apple.com/join/AbCdEf12",
+        "releaseNotes": "TestFlight beta",
+        "assets": []
+      },
+      {
+        "version": "2.1.0-dev.1",
+        "channel": "dev",
+        "distribution": "standalone",
+        "assets": [
+          {"platform": "macos", "arch": "arm64", "url": "https://example.com/2.1.0-dev.zip",
+           "format": "zip", "signature": "ZGV2"}
+        ]
+      }
+    ]
+  })json";
+
+  // Default stable + standalone selects 1.2.0 standalone, not beta/dev.
+  const Outcome stable_standalone = Run(document, "1.0.0", "windows", "x64", "10.0.22631",
+                                        "stable", "standalone");
+  EXPECT_TRUE(stable_standalone.ok);
+  EXPECT_TRUE(stable_standalone.found);
+  EXPECT_EQ(stable_standalone.release.version, std::string("1.2.0"));
+  EXPECT_EQ(stable_standalone.release.channel, std::string("stable"));
+  EXPECT_EQ(stable_standalone.release.distribution, std::string("standalone"));
+  EXPECT_EQ(stable_standalone.release.action, std::string("install"));
+
+  // Microsoft Store 1.0.0 gets 1.1.0 open-store, NOT 1.2.0 standalone EXE.
+  const Outcome msstore_100 = Run(document, "1.0.0", "windows", "x64", "10.0.22631",
+                                  "stable", "msstore");
+  EXPECT_TRUE(msstore_100.ok);
+  EXPECT_TRUE(msstore_100.found);
+  EXPECT_EQ(msstore_100.release.version, std::string("1.1.0"));
+  EXPECT_EQ(msstore_100.release.action, std::string("open-store"));
+  EXPECT_EQ(msstore_100.release.distribution, std::string("msstore"));
+  EXPECT_EQ(msstore_100.release.store_app_id, std::string("9NBLGGH4NNS1"));
+  // Even though 1.1.0 also has standalone assets, store release carries zero installer fields.
+  EXPECT_EQ(msstore_100.release.download_url, std::string(""));
+  EXPECT_EQ(msstore_100.release.signature, std::string(""));
+  EXPECT_EQ(msstore_100.release.size, static_cast<int64_t>(0));
+
+  // Microsoft Store 1.1.0 is up to date even though standalone 1.2.0 exists.
+  const Outcome msstore_110 = Run(document, "1.1.0", "windows", "x64", "10.0.22631",
+                                  "stable", "msstore");
+  EXPECT_TRUE(msstore_110.ok);
+  EXPECT_FALSE(msstore_110.found);
+
+  // beta + testflight selects ONLY TestFlight beta with assets: [].
+  const Outcome beta_tf = Run(document, "1.0.0", "macos", "arm64", "14.5", "beta", "testflight");
+  EXPECT_TRUE(beta_tf.ok);
+  EXPECT_TRUE(beta_tf.found);
+  EXPECT_EQ(beta_tf.release.version, std::string("2.0.0-beta.1"));
+  EXPECT_EQ(beta_tf.release.channel, std::string("beta"));
+  EXPECT_EQ(beta_tf.release.distribution, std::string("testflight"));
+  EXPECT_EQ(beta_tf.release.action, std::string("open-store"));
+  EXPECT_EQ(beta_tf.release.store_url, std::string("https://testflight.apple.com/join/AbCdEf12"));
+
+  // Switching back from 2.0.0-beta.1 to stable does not downgrade.
+  const Outcome back_to_stable =
+      Run(document, "2.0.0-beta.1", "macos", "arm64", "14.5", "stable", "standalone");
+  EXPECT_TRUE(back_to_stable.ok);
+  EXPECT_FALSE(back_to_stable.found);
+
+  // No cross-channel fallback: beta + standalone has no matching release.
+  const Outcome beta_standalone =
+      Run(document, "1.0.0", "macos", "arm64", "14.5", "beta", "standalone");
+  EXPECT_TRUE(beta_standalone.ok);
+  EXPECT_FALSE(beta_standalone.found);
+
+  // App Store on macOS matches 1.1.0, on Windows does not (platform filtered).
+  const Outcome appstore_mac = Run(document, "1.0.0", "macos", "arm64", "14.5", "stable", "appstore");
+  EXPECT_TRUE(appstore_mac.ok);
+  EXPECT_TRUE(appstore_mac.found);
+  EXPECT_EQ(appstore_mac.release.version, std::string("1.1.0"));
+  EXPECT_EQ(appstore_mac.release.store_app_id, std::string("6448123456"));
+
+  const Outcome appstore_win =
+      Run(document, "1.0.0", "windows", "x64", "10.0.22631", "stable", "appstore");
+  EXPECT_TRUE(appstore_win.ok);
+  EXPECT_FALSE(appstore_win.found);
+}
+
+DAZZLE_TEST(release_index_legacy_and_empty_asset_guards) {
+  // Legacy index has no channel/distribution: only matches stable + standalone.
+  const Outcome legacy_store = Run(kTwoReleases, "1.0.0", "macos", "arm64", "14.5",
+                                   "stable", "appstore");
+  EXPECT_TRUE(legacy_store.ok);
+  EXPECT_FALSE(legacy_store.found);
+
+  const Outcome legacy_beta = Run(kTwoReleases, "1.0.0", "macos", "arm64", "14.5",
+                                  "beta", "standalone");
+  EXPECT_TRUE(legacy_beta.ok);
+  EXPECT_FALSE(legacy_beta.found);
+
+  // Standalone release with assets: [] is never selected.
+  const char* const empty_standalone = R"json({
+    "schema": 1,
+    "releases": [
+      {"version": "2.0.0", "channel": "stable", "distribution": "standalone", "assets": []}
+    ]
+  })json";
+  const Outcome standalone_empty = Run(empty_standalone, "1.0.0", "macos", "arm64", "14.5",
+                                       "stable", "standalone");
+  EXPECT_TRUE(standalone_empty.ok);
+  EXPECT_FALSE(standalone_empty.found);
+
+  // Store release with assets: [] succeeds for all three store distributions.
+  for (const char* dist : {"appstore", "msstore", "testflight"}) {
+    const std::string doc = std::string(R"json({"schema": 1, "releases": [{"version": "2.0.0", "channel": "stable", "distribution": ")json") +
+                            dist + R"json(", "assets": []}]})json";
+    const Outcome out = Run(doc, "1.0.0", "macos", "arm64", "14.5", "stable", dist);
+    EXPECT_TRUE(out.ok);
+    EXPECT_TRUE(out.found);
+    EXPECT_EQ(out.release.action, std::string("open-store"));
+    EXPECT_EQ(out.release.distribution, std::string(dist));
+  }
+}
+
+DAZZLE_TEST(release_index_rejects_invalid_channel_or_distribution) {
+  const Outcome bad_channel = Run(kTwoReleases, "1.0.0", "macos", "arm64", "14.5", "nightly", "standalone");
+  EXPECT_FALSE(bad_channel.ok);
+  EXPECT_EQ(bad_channel.error_code, std::string("invalid-channel"));
+
+  const Outcome bad_dist = Run(kTwoReleases, "1.0.0", "macos", "arm64", "14.5", "stable", "dmg");
+  EXPECT_FALSE(bad_dist.ok);
+  EXPECT_EQ(bad_dist.error_code, std::string("invalid-distribution"));
 }

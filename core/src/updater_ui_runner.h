@@ -91,6 +91,7 @@ class UiRunner {
   void StartCheckLocked(bool show_result);
   void StartDownloadLocked(bool silent);
   void StartInstallLocked();
+  void StartOpenStoreLocked();
 
   void EnqueueLocked(Job job);
   void WorkerMain();
@@ -99,6 +100,7 @@ class UiRunner {
   void RunCheck();
   void RunDownload(uint64_t round, bool silent);
   void RunInstall(uint64_t round);
+  void RunOpenStore(uint64_t round);
 
   UiBackend& backend_;
   UpdaterPort& port_;
@@ -134,6 +136,7 @@ class UiRunner {
   uint64_t check_round_ = 0;
   bool check_show_result_ = false;
   bool download_in_flight_ = false;
+  bool open_store_in_flight_ = false;
 
   // The package a user skipped while it was already downloaded: Updater keeps the file
   // until its next check clears it, so UpdaterUI stops offering it in the meantime.

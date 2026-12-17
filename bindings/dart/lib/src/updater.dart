@@ -82,6 +82,80 @@ final class Updater {
     (publicKeyPtr) => dazzle_updater_set_public_key(publicKeyPtr),
   );
 
+  /// Get the release channel to check.
+  ///
+  /// Returns the channel set with `channel`, or `"stable"` if none has been set.
+  ///
+  /// Set the release channel to check.
+  ///
+  /// Supported channels are `"stable"` (default), `"beta"`, and `"dev"`. Checks never fall
+  /// back across channels or downgrade an already-installed higher version.
+  ///
+  /// An empty string comes back as `null`.
+  String? get channel => takeCString(dazzle_updater_get_channel());
+
+  set channel(String? value) => withCString(
+    value ?? '',
+    (channelPtr) => dazzle_updater_set_channel(channelPtr),
+  );
+
+  /// Get the distribution channel of the running build.
+  ///
+  /// Returns the distribution set with `distribution`, or `"standalone"` if none has
+  ///   been set.
+  ///
+  /// Set the distribution channel of the running build.
+  ///
+  /// Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`, and
+  /// `"testflight"`. Independent of OS, architecture, and release channel. Store
+  /// distributions never download or install standalone packages; they direct the user to
+  /// the store via `openUpdateStore()`.
+  ///
+  /// An empty string comes back as `null`.
+  String? get distribution => takeCString(dazzle_updater_get_distribution());
+
+  set distribution(String? value) => withCString(
+    value ?? '',
+    (distributionPtr) => dazzle_updater_set_distribution(distributionPtr),
+  );
+
+  /// Get the configured store application identifier.
+  ///
+  /// Returns the identifier set with `storeAppId`, or `""` if none has been set.
+  ///
+  /// Set the store application identifier for store distributions.
+  ///
+  /// Takes precedence over `storeUrl` and over any store target in the release index.
+  /// Examples: `"6448123456"` (App Store numeric ID), `"9NBLGGH4NNS1"` (Microsoft Store
+  /// product ID), or `"AbCdEf12"` (TestFlight public beta code).
+  ///
+  /// An empty string comes back as `null`.
+  String? get storeAppId => takeCString(dazzle_updater_get_store_app_id());
+
+  set storeAppId(String? value) => withCString(
+    value ?? '',
+    (appIdPtr) => dazzle_updater_set_store_app_id(appIdPtr),
+  );
+
+  /// Get the configured store URL.
+  ///
+  /// Returns the URL set with `storeUrl`, or `""` if none has been set.
+  ///
+  /// Set a trusted store product or testing URL for store distributions.
+  ///
+  /// Used when `storeAppId` is empty; takes precedence over any store target in the
+  /// release index. Must use an official store scheme or HTTPS host matching
+  /// `distribution` (for example `https://apps.apple.com/...`,
+  /// `https://apps.microsoft.com/...`, or `https://testflight.apple.com/...`).
+  ///
+  /// An empty string comes back as `null`.
+  String? get storeUrl => takeCString(dazzle_updater_get_store_url());
+
+  set storeUrl(String? value) => withCString(
+    value ?? '',
+    (urlPtr) => dazzle_updater_set_store_url(urlPtr),
+  );
+
   /// Whether the last check found an update.
   ///
   /// Returns true if `checkForUpdates()` found a release newer than `currentVersion`.
@@ -127,9 +201,49 @@ final class Updater {
 
   /// The size of the update's installer.
   ///
-  /// Returns the installer size in bytes, as announced by the source; 0 if it is unknown
-  ///   or `isUpdateAvailable` is false.
+  /// Returns the installer size in bytes, as announced by the source; 0 if it is unknown,
+  ///   for store updates, or when `isUpdateAvailable` is false.
   int get updateSize => dazzle_updater_get_update_size();
+
+  /// The release channel of the update found by the last check.
+  ///
+  /// Returns `"stable"`, `"beta"` or `"dev"`; `""` if `isUpdateAvailable` is false.
+  ///
+  /// An empty string comes back as `null`.
+  String? get updateChannel => takeCString(dazzle_updater_get_update_channel());
+
+  /// The distribution of the update found by the last check.
+  ///
+  /// Returns `"standalone"`, `"appstore"`, `"msstore"` or `"testflight"`; `""` if
+  ///   `isUpdateAvailable` is false.
+  ///
+  /// An empty string comes back as `null`.
+  String? get updateDistribution =>
+      takeCString(dazzle_updater_get_update_distribution());
+
+  /// The action required to apply the update found by the last check.
+  ///
+  /// `"install"` means a signed standalone installer is available through `downloadUpdate()`
+  /// and `installUpdate()`. `"open-store"` means the update is delivered through an app store
+  /// or TestFlight and should be opened through `openUpdateStore()`.
+  ///
+  /// Returns `"install"`, `"open-store"`, or `""` if `isUpdateAvailable` is false.
+  ///
+  /// An empty string comes back as `null`.
+  String? get updateAction => takeCString(dazzle_updater_get_update_action());
+
+  /// The resolved official store URL for a store update.
+  ///
+  /// Resolved with host configuration (`storeAppId` / `storeUrl`) taking precedence
+  /// over the release index, and validated against the official store domains for
+  /// `updateDistribution`.
+  ///
+  /// Returns the validated store URL, or `""` for standalone updates, when no valid store
+  ///   target is configured, or when `isUpdateAvailable` is false.
+  ///
+  /// An empty string comes back as `null`.
+  String? get updateStoreUrl =>
+      takeCString(dazzle_updater_get_update_store_url());
 
   /// The progress of the download started by `downloadUpdate()`.
   ///
@@ -164,9 +278,10 @@ final class Updater {
   /// action is in progress), "unsupported-platform", "no-update" (the action was called
   /// before the state it needs), "unknown-source" (`source` named a source that is not
   /// registered), "invalid-version" (the current version does not follow the version
-  /// syntax), "network", "invalid-index", "signature", "cancelled", "permission",
-  /// "app-location" or "installer". New codes may be added; existing codes keep their
-  /// meaning.
+  /// syntax), "invalid-channel", "invalid-distribution", "network", "invalid-index",
+  /// "signature", "cancelled", "permission", "app-location", "installer",
+  /// "invalid-store-target" or "store-open". New codes may be added; existing codes keep
+  /// their meaning.
   ///
   /// Returns the error code; "" when the last action succeeded.
   ///
@@ -235,4 +350,25 @@ final class Updater {
   /// Android: ❌ (returns false, `errorMessage` is "not supported on this platform")
   /// OHOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
   bool installUpdate() => dazzle_updater_install_update();
+
+  /// Open the store or TestFlight page for the update found by the last check.
+  ///
+  /// Requires `isUpdateAvailable` to be true and `updateAction` to be `"open-store"`.
+  /// Resolves the target with host configuration (`storeAppId` / `storeUrl`) taking
+  /// precedence over the release index, tries the native store app URI first, and falls
+  /// back to the official HTTPS page when the native store cannot be opened. Never
+  /// downloads or installs a package, never executes arbitrary URIs, and does not mark the
+  /// update as installed.
+  ///
+  /// Returns true if the store page or its official HTTPS fallback was opened; false
+  ///   otherwise, in which case `errorCode` and `errorMessage` say why.
+  ///
+  /// Platform availability:
+  /// macOS: ✅
+  /// Windows: ✅
+  /// Linux: ✅ (opens the official HTTPS page via xdg-open)
+  /// iOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
+  /// Android: ❌ (returns false, `errorMessage` is "not supported on this platform")
+  /// OHOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
+  bool openUpdateStore() => dazzle_updater_open_update_store();
 }

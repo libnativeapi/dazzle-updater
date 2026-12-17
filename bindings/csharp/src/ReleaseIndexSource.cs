@@ -44,4 +44,35 @@ public sealed class ReleaseIndexSource
         get => CString.Take(NativeMethods.dazzle_release_index_source_get_url());
         set => NativeMethods.dazzle_release_index_source_set_url(CString.TruncateAtNul(value));
     }
+
+    /// <summary>
+    /// Get the <c>Accept-Language</c> header value configured for index requests.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the configured language tag, or <c>""</c> when using the platform HTTP default.
+    /// </para>
+    /// <para>
+    /// Set the <c>Accept-Language</c> header sent when fetching the release index.
+    /// </para>
+    /// <para>
+    /// Lets a localized release-index endpoint return <c>releaseNotes</c> and <c>releaseNotesUrl</c>
+    /// in the application's language rather than the operating system's locale. The setting
+    /// applies only to release-index requests; installer downloads never inherit it.
+    /// </para>
+    /// <para>
+    /// Pass a language tag such as <c>"zh-Hans"</c>, <c>"zh-Hant"</c> or <c>"en-US"</c>. Passing <c>""</c> clears
+    /// the override and restores the platform HTTP stack's default behavior. Values containing
+    /// line breaks, control characters, or non-ASCII bytes are rejected and leave the current
+    /// value unchanged.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? AcceptLanguage
+    {
+        get => CString.Take(NativeMethods.dazzle_release_index_source_get_accept_language());
+        set => NativeMethods.dazzle_release_index_source_set_accept_language(CString.TruncateAtNul(value));
+    }
 }

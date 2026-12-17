@@ -17,6 +17,14 @@ extern "C" {
     pub fn dazzle_updater_get_current_version() -> *mut c_char;
     pub fn dazzle_updater_set_public_key(public_key: *const c_char);
     pub fn dazzle_updater_get_public_key() -> *mut c_char;
+    pub fn dazzle_updater_set_channel(channel: *const c_char);
+    pub fn dazzle_updater_get_channel() -> *mut c_char;
+    pub fn dazzle_updater_set_distribution(distribution: *const c_char);
+    pub fn dazzle_updater_get_distribution() -> *mut c_char;
+    pub fn dazzle_updater_set_store_app_id(app_id: *const c_char);
+    pub fn dazzle_updater_get_store_app_id() -> *mut c_char;
+    pub fn dazzle_updater_set_store_url(url: *const c_char);
+    pub fn dazzle_updater_get_store_url() -> *mut c_char;
     pub fn dazzle_updater_check_for_updates() -> bool;
     pub fn dazzle_updater_is_update_available() -> bool;
     pub fn dazzle_updater_get_update_version() -> *mut c_char;
@@ -24,11 +32,16 @@ extern "C" {
     pub fn dazzle_updater_get_update_release_notes() -> *mut c_char;
     pub fn dazzle_updater_get_update_release_notes_url() -> *mut c_char;
     pub fn dazzle_updater_get_update_size() -> i64;
+    pub fn dazzle_updater_get_update_channel() -> *mut c_char;
+    pub fn dazzle_updater_get_update_distribution() -> *mut c_char;
+    pub fn dazzle_updater_get_update_action() -> *mut c_char;
+    pub fn dazzle_updater_get_update_store_url() -> *mut c_char;
     pub fn dazzle_updater_download_update() -> bool;
     pub fn dazzle_updater_get_download_progress() -> f64;
     pub fn dazzle_updater_cancel_download();
     pub fn dazzle_updater_is_update_downloaded() -> bool;
     pub fn dazzle_updater_install_update() -> bool;
+    pub fn dazzle_updater_open_update_store() -> bool;
     pub fn dazzle_updater_get_error_message() -> *mut c_char;
     pub fn dazzle_updater_get_error_code() -> *mut c_char;
 }
@@ -37,6 +50,8 @@ extern "C" {
 extern "C" {
     pub fn dazzle_release_index_source_set_url(url: *const c_char);
     pub fn dazzle_release_index_source_get_url() -> *mut c_char;
+    pub fn dazzle_release_index_source_set_accept_language(accept_language: *const c_char);
+    pub fn dazzle_release_index_source_get_accept_language() -> *mut c_char;
 }
 
 // updater_ui_c.h

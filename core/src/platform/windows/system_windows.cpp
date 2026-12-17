@@ -269,4 +269,25 @@ bool InstallDownloadedUpdate(const std::string& downloaded_path, const std::stri
   return true;
 }
 
+bool OpenExternalUrl(const std::string& url, std::string* error, std::string* error_code) {
+  const std::wstring wide_url = Widen(url);
+  SHELLEXECUTEINFOW info = {};
+  info.cbSize = sizeof(info);
+  info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+  info.lpVerb = L"open";
+  info.lpFile = wide_url.c_str();
+  info.nShow = SW_SHOWNORMAL;
+  if (!ShellExecuteExW(&info)) {
+    const DWORD code = GetLastError();
+    if (error != nullptr) {
+      *error = "cannot open store url (error " + std::to_string(code) + ")";
+    }
+    if (error_code != nullptr) {
+      *error_code = "store-open";
+    }
+    return false;
+  }
+  return true;
+}
+
 }  // namespace dazzle_updater

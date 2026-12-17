@@ -330,7 +330,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(dazzle_updater PUBLIC PkgConfig::GTK4)
     endif()
 elseif(APPLE)
-    target_link_libraries(dazzle_updater PUBLIC "-framework Foundation")
+    target_link_libraries(dazzle_updater PUBLIC "-framework Foundation" "-framework CoreServices")
     # The Objective-C++ files are the platform ones, and the `.mm` extension is already
     # what makes CMake compile them as OBJCXX (enable_language above). The vendored C
     # files are therefore left as C: md4c does not compile as Objective-C++.

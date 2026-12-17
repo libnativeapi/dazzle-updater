@@ -321,3 +321,43 @@ DAZZLE_TEST(updater_ui_format_bytes_matches_the_windows) {
   EXPECT_EQ(FormatBytes(1250000000), "1.25 GB");
   EXPECT_EQ(FormatBytes(-1), "0 KB");
 }
+
+DAZZLE_TEST(updater_ui_content_words_store_distributions_and_hides_auto_download) {
+  struct Case {
+    const char* distribution;
+    const char* english_button;
+    const char* chinese_button;
+  };
+  const Case cases[] = {
+      {"appstore", "Update in App Store", "前往 App Store 更新"},
+      {"msstore", "Update in Microsoft Store", "前往 Microsoft Store 更新"},
+      {"testflight", "View in TestFlight", "在 TestFlight 中查看"},
+  };
+  for (const Case& item : cases) {
+    ContentInput en = Input(UiState::kAvailable);
+    en.update_action = "open-store";
+    en.update_distribution = item.distribution;
+    en.show_automatic_downloads = true;
+    en.automatic_downloads_checked = true;
+    const UiContent en_content = BuildContent(en);
+    EXPECT_EQ(en_content.buttons[2].label, std::string(item.english_button));
+    EXPECT_TRUE(en_content.buttons[2].is_default);
+    EXPECT_FALSE(en_content.checkbox.visible);
+
+    ContentInput zh = en;
+    zh.strings = &Chinese();
+    const UiContent zh_content = BuildContent(zh);
+    EXPECT_EQ(zh_content.buttons[2].label, std::string(item.chinese_button));
+    EXPECT_FALSE(zh_content.checkbox.visible);
+  }
+
+  ContentInput store_err = Input(UiState::kError);
+  store_err.error_step = UiErrorStep::kOpenStore;
+  store_err.error_code = "invalid-store-target";
+  EXPECT_EQ(BuildContent(store_err).heading, "An error occurred while opening the store.");
+  EXPECT_EQ(BuildContent(store_err).detail,
+            "No valid store page is configured for this update. Try again later, or contact the developer.");
+  store_err.strings = &Chinese();
+  EXPECT_EQ(BuildContent(store_err).heading, "打开应用商店时出错");
+  EXPECT_EQ(BuildContent(store_err).detail, "未配置有效的应用商店页面地址。请稍后再试，或联系开发者。");
+}

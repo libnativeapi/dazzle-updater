@@ -64,6 +64,45 @@ public class UpdaterTests
 
         Assert.False(updater.InstallUpdate());
         Assert.Equal("no-update", updater.ErrorCode);
+
+        Assert.False(updater.OpenUpdateStore());
+        Assert.Equal("no-update", updater.ErrorCode);
+    }
+
+    [Fact]
+    public void ChannelDistributionStoreAndAcceptLanguageRoundTrip()
+    {
+        var updater = Updater.Instance;
+        var source = ReleaseIndexSource.Instance;
+
+        updater.Channel = null;
+        Assert.Equal("stable", updater.Channel);
+        updater.Channel = "beta";
+        Assert.Equal("beta", updater.Channel);
+        updater.Channel = null;
+
+        updater.Distribution = null;
+        Assert.Equal("standalone", updater.Distribution);
+        updater.Distribution = "msstore";
+        Assert.Equal("msstore", updater.Distribution);
+        updater.Distribution = null;
+
+        updater.StoreAppId = "9NBLGGH4NNS1";
+        Assert.Equal("9NBLGGH4NNS1", updater.StoreAppId);
+        updater.StoreAppId = null;
+        Assert.Null(updater.StoreAppId);
+
+        updater.StoreUrl = "https://apps.microsoft.com/detail/9NBLGGH4NNS1";
+        Assert.Equal("https://apps.microsoft.com/detail/9NBLGGH4NNS1", updater.StoreUrl);
+        updater.StoreUrl = null;
+        Assert.Null(updater.StoreUrl);
+
+        source.AcceptLanguage = "zh-Hans";
+        Assert.Equal("zh-Hans", source.AcceptLanguage);
+        source.AcceptLanguage = "en-US\r\nInjected: 1";
+        Assert.Equal("zh-Hans", source.AcceptLanguage);
+        source.AcceptLanguage = null;
+        Assert.Null(source.AcceptLanguage);
     }
 
     [Fact]

@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Internal HTTP GET, shared by ReleaseIndexSource (the release index) and Updater (the
 // installer). It is not listed in API_HEADERS, so codegen ignores it and it reaches no
@@ -26,6 +27,26 @@ namespace dazzle_updater {
  * Called on the thread that called HttpClient::Get().
  */
 using HttpProgress = std::function<bool(int64_t received, int64_t total)>;
+
+/**
+ * @brief One HTTP request header name-value pair.
+ */
+struct HttpHeader {
+  std::string name;
+  std::string value;
+};
+
+/**
+ * @brief Per-request options for HttpClient::Get().
+ *
+ * Headers are deduplicated case-insensitively by name before reaching the platform stack,
+ * with later entries overriding earlier ones. This lets higher-level settings such as
+ * ReleaseIndexSource::SetAcceptLanguage() override any generic request header with the
+ * same name, while leaving other transfers (such as installer downloads) untouched.
+ */
+struct HttpRequestOptions {
+  std::vector<HttpHeader> headers;
+};
 
 /**
  * @brief The outcome of one HttpClient::Get().
@@ -63,10 +84,12 @@ class HttpClient {
    * @param url The HTTP(S) address to fetch.
    * @param destination_path The file to write the body to, or "" for memory.
    * @param progress Called as the body arrives; may be empty.
+   * @param options Optional per-request settings such as custom headers.
    * @return The transfer's outcome; check `ok` before using `body`.
    */
   HttpResult Get(const std::string& url, const std::string& destination_path,
-                 const HttpProgress& progress);
+                 const HttpProgress& progress,
+                 const HttpRequestOptions& options = HttpRequestOptions());
 
   // Prevent copying and moving
   HttpClient(const HttpClient&) = delete;
@@ -80,9 +103,10 @@ class HttpClient {
    public:
     virtual ~Impl() = default;
 
-    /// One blocking GET. The caller has already checked `url`.
+    /// One blocking GET. The caller has already validated `url` and normalized `options`.
     virtual HttpResult Get(const std::string& url, const std::string& destination_path,
-                           const HttpProgress& progress) = 0;
+                           const HttpProgress& progress,
+                           const HttpRequestOptions& options) = 0;
   };
 
  private:
@@ -114,5 +138,16 @@ bool HttpIsAvailable();
  * @return true when it starts with "http://" or "https://" and has a host.
  */
 bool IsHttpUrl(const std::string& url);
+
+/**
+ * @brief Whether `name` is a valid HTTP header field name (RFC 9110 token).
+ */
+bool IsValidHttpHeaderName(const std::string& name);
+
+/**
+ * @brief Whether `value` is a valid HTTP header field value (printable ASCII, no CR/LF or
+ * control characters).
+ */
+bool IsValidHttpHeaderValue(const std::string& value);
 
 }  // namespace dazzle_updater

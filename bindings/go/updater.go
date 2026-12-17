@@ -106,6 +106,101 @@ func (*Updater) SetPublicKey(publicKey string) {
 	C.dazzle_updater_set_public_key(cArg0)
 }
 
+// Channel: Get the release channel to check.
+//
+// Returns the channel set with `SetChannel()`, or `"stable"` if none has been set.
+//
+// An empty string comes back as `""`.
+func (*Updater) Channel() string {
+	return takeCString(C.dazzle_updater_get_channel())
+}
+
+// SetChannel: Set the release channel to check.
+//
+// Supported channels are `"stable"` (default), `"beta"`, and `"dev"`. Checks never fall
+// back across channels or downgrade an already-installed higher version.
+//
+//   - `channel`: The release channel, e.g. `"stable"`, `"beta"`, or `"dev"`; `""`
+//     restores `"stable"`. An unsupported value makes `CheckForUpdates()` fail with the
+//     `"invalid-channel"` error code.
+func (*Updater) SetChannel(channel string) {
+	cArg0 := toCString(channel)
+	defer freeCString(cArg0)
+	C.dazzle_updater_set_channel(cArg0)
+}
+
+// Distribution: Get the distribution channel of the running build.
+//
+// Returns the distribution set with `SetDistribution()`, or `"standalone"` if none has
+//
+//	been set.
+//
+// An empty string comes back as `""`.
+func (*Updater) Distribution() string {
+	return takeCString(C.dazzle_updater_get_distribution())
+}
+
+// SetDistribution: Set the distribution channel of the running build.
+//
+// Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`, and
+// `"testflight"`. Independent of OS, architecture, and release channel. Store
+// distributions never download or install standalone packages; they direct the user to
+// the store via `OpenUpdateStore()`.
+//
+//   - `distribution`: The distribution, e.g. `"standalone"`, `"appstore"`, `"msstore"`,
+//     or `"testflight"`; `""` restores `"standalone"`. An unsupported value makes
+//     `CheckForUpdates()` fail with the `"invalid-distribution"` error code.
+func (*Updater) SetDistribution(distribution string) {
+	cArg0 := toCString(distribution)
+	defer freeCString(cArg0)
+	C.dazzle_updater_set_distribution(cArg0)
+}
+
+// StoreAppID: Get the configured store application identifier.
+//
+// Returns the identifier set with `SetStoreAppID()`, or `""` if none has been set.
+//
+// An empty string comes back as `""`.
+func (*Updater) StoreAppID() string {
+	return takeCString(C.dazzle_updater_get_store_app_id())
+}
+
+// SetStoreAppID: Set the store application identifier for store distributions.
+//
+// Takes precedence over `SetStoreURL()` and over any store target in the release index.
+// Examples: `"6448123456"` (App Store numeric ID), `"9NBLGGH4NNS1"` (Microsoft Store
+// product ID), or `"AbCdEf12"` (TestFlight public beta code).
+//
+// - `app_id`: The store application identifier, or `""` to clear it.
+func (*Updater) SetStoreAppID(appId string) {
+	cArg0 := toCString(appId)
+	defer freeCString(cArg0)
+	C.dazzle_updater_set_store_app_id(cArg0)
+}
+
+// StoreURL: Get the configured store URL.
+//
+// Returns the URL set with `SetStoreURL()`, or `""` if none has been set.
+//
+// An empty string comes back as `""`.
+func (*Updater) StoreURL() string {
+	return takeCString(C.dazzle_updater_get_store_url())
+}
+
+// SetStoreURL: Set a trusted store product or testing URL for store distributions.
+//
+// Used when `SetStoreAppID()` is empty; takes precedence over any store target in the
+// release index. Must use an official store scheme or HTTPS host matching
+// `Distribution()` (for example `https://apps.apple.com/...`,
+// `https://apps.microsoft.com/...`, or `https://testflight.apple.com/...`).
+//
+// - `url`: The trusted store URL, or `""` to clear it.
+func (*Updater) SetStoreURL(url string) {
+	cArg0 := toCString(url)
+	defer freeCString(cArg0)
+	C.dazzle_updater_set_store_url(cArg0)
+}
+
 // IsUpdateAvailable: Whether the last check found an update.
 //
 // Returns true if `CheckForUpdates()` found a release newer than `CurrentVersion()`.
@@ -162,11 +257,59 @@ func (*Updater) UpdateReleaseNotesURL() string {
 
 // UpdateSize: The size of the update's installer.
 //
-// Returns the installer size in bytes, as announced by the source; 0 if it is unknown
+// Returns the installer size in bytes, as announced by the source; 0 if it is unknown,
 //
-//	or `IsUpdateAvailable()` is false.
+//	for store updates, or when `IsUpdateAvailable()` is false.
 func (*Updater) UpdateSize() int64 {
 	return int64(C.dazzle_updater_get_update_size())
+}
+
+// UpdateChannel: The release channel of the update found by the last check.
+//
+// Returns `"stable"`, `"beta"` or `"dev"`; `""` if `IsUpdateAvailable()` is false.
+//
+// An empty string comes back as `""`.
+func (*Updater) UpdateChannel() string {
+	return takeCString(C.dazzle_updater_get_update_channel())
+}
+
+// UpdateDistribution: The distribution of the update found by the last check.
+//
+// Returns `"standalone"`, `"appstore"`, `"msstore"` or `"testflight"`; `""` if
+//
+//	`IsUpdateAvailable()` is false.
+//
+// An empty string comes back as `""`.
+func (*Updater) UpdateDistribution() string {
+	return takeCString(C.dazzle_updater_get_update_distribution())
+}
+
+// UpdateAction: The action required to apply the update found by the last check.
+//
+// `"install"` means a signed standalone installer is available through `DownloadUpdate()`
+// and `InstallUpdate()`. `"open-store"` means the update is delivered through an app store
+// or TestFlight and should be opened through `OpenUpdateStore()`.
+//
+// Returns `"install"`, `"open-store"`, or `""` if `IsUpdateAvailable()` is false.
+//
+// An empty string comes back as `""`.
+func (*Updater) UpdateAction() string {
+	return takeCString(C.dazzle_updater_get_update_action())
+}
+
+// UpdateStoreURL: The resolved official store URL for a store update.
+//
+// Resolved with host configuration (`SetStoreAppID()` / `SetStoreURL()`) taking precedence
+// over the release index, and validated against the official store domains for
+// `UpdateDistribution()`.
+//
+// Returns the validated store URL, or `""` for standalone updates, when no valid store
+//
+//	target is configured, or when `IsUpdateAvailable()` is false.
+//
+// An empty string comes back as `""`.
+func (*Updater) UpdateStoreURL() string {
+	return takeCString(C.dazzle_updater_get_update_store_url())
 }
 
 // DownloadProgress: The progress of the download started by `DownloadUpdate()`.
@@ -211,9 +354,10 @@ func (*Updater) ErrorMessage() string {
 // action is in progress), "unsupported-platform", "no-update" (the action was called
 // before the state it needs), "unknown-source" (`SetSource()` named a source that is not
 // registered), "invalid-version" (the current version does not follow the version
-// syntax), "network", "invalid-index", "signature", "cancelled", "permission",
-// "app-location" or "installer". New codes may be added; existing codes keep their
-// meaning.
+// syntax), "invalid-channel", "invalid-distribution", "network", "invalid-index",
+// "signature", "cancelled", "permission", "app-location", "installer",
+// "invalid-store-target" or "store-open". New codes may be added; existing codes keep
+// their meaning.
 //
 // Returns the error code; "" when the last action succeeded.
 //
@@ -294,4 +438,28 @@ func (*Updater) CancelDownload() {
 // OHOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
 func (*Updater) InstallUpdate() bool {
 	return bool(C.dazzle_updater_install_update())
+}
+
+// OpenUpdateStore: Open the store or TestFlight page for the update found by the last check.
+//
+// Requires `IsUpdateAvailable()` to be true and `UpdateAction()` to be `"open-store"`.
+// Resolves the target with host configuration (`SetStoreAppID()` / `SetStoreURL()`) taking
+// precedence over the release index, tries the native store app URI first, and falls
+// back to the official HTTPS page when the native store cannot be opened. Never
+// downloads or installs a package, never executes arbitrary URIs, and does not mark the
+// update as installed.
+//
+// Returns true if the store page or its official HTTPS fallback was opened; false
+//
+//	otherwise, in which case `ErrorCode()` and `ErrorMessage()` say why.
+//
+// Platform availability:
+// macOS: ✅
+// Windows: ✅
+// Linux: ✅ (opens the official HTTPS page via xdg-open)
+// iOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
+// Android: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
+// OHOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
+func (*Updater) OpenUpdateStore() bool {
+	return bool(C.dazzle_updater_open_update_store())
 }

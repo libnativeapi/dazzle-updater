@@ -109,6 +109,84 @@ class Updater {
   std::string GetPublicKey() const;
 
   /**
+   * @brief Set the release channel to check.
+   *
+   * Supported channels are `"stable"` (default), `"beta"`, and `"dev"`. Checks never fall
+   * back across channels or downgrade an already-installed higher version.
+   *
+   * @param channel The release channel, e.g. `"stable"`, `"beta"`, or `"dev"`; `""`
+   *   restores `"stable"`. An unsupported value makes CheckForUpdates() fail with the
+   *   `"invalid-channel"` error code.
+   */
+  void SetChannel(const std::string& channel);
+
+  /**
+   * @brief Get the release channel to check.
+   *
+   * @return The channel set with SetChannel(), or `"stable"` if none has been set.
+   */
+  std::string GetChannel() const;
+
+  /**
+   * @brief Set the distribution channel of the running build.
+   *
+   * Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`, and
+   * `"testflight"`. Independent of OS, architecture, and release channel. Store
+   * distributions never download or install standalone packages; they direct the user to
+   * the store via OpenUpdateStore().
+   *
+   * @param distribution The distribution, e.g. `"standalone"`, `"appstore"`, `"msstore"`,
+   *   or `"testflight"`; `""` restores `"standalone"`. An unsupported value makes
+   *   CheckForUpdates() fail with the `"invalid-distribution"` error code.
+   */
+  void SetDistribution(const std::string& distribution);
+
+  /**
+   * @brief Get the distribution channel of the running build.
+   *
+   * @return The distribution set with SetDistribution(), or `"standalone"` if none has
+   *   been set.
+   */
+  std::string GetDistribution() const;
+
+  /**
+   * @brief Set the store application identifier for store distributions.
+   *
+   * Takes precedence over SetStoreUrl() and over any store target in the release index.
+   * Examples: `"6448123456"` (App Store numeric ID), `"9NBLGGH4NNS1"` (Microsoft Store
+   * product ID), or `"AbCdEf12"` (TestFlight public beta code).
+   *
+   * @param app_id The store application identifier, or `""` to clear it.
+   */
+  void SetStoreAppId(const std::string& app_id);
+
+  /**
+   * @brief Get the configured store application identifier.
+   *
+   * @return The identifier set with SetStoreAppId(), or `""` if none has been set.
+   */
+  std::string GetStoreAppId() const;
+
+  /**
+   * @brief Set a trusted store product or testing URL for store distributions.
+   *
+   * Used when SetStoreAppId() is empty; takes precedence over any store target in the
+   * release index. Must use an official store scheme or HTTPS host matching
+   * GetDistribution() (for example `https://apps.apple.com/...`,
+   * `https://apps.microsoft.com/...`, or `https://testflight.apple.com/...`).
+   *
+   * @param url The trusted store URL, or `""` to clear it.
+   */
+  void SetStoreUrl(const std::string& url);
+
+  /**
+   * @brief Get the configured store URL.
+   *
+   * @return The URL set with SetStoreUrl(), or `""` if none has been set.
+   */
+  std::string GetStoreUrl() const;
+
+  /**
    * @brief Find the newest update offered to this machine.
    *
    * Queries the selected source, then keeps the highest release that applies to this
@@ -173,10 +251,48 @@ class Updater {
   /**
    * @brief The size of the update's installer.
    *
-   * @return The installer size in bytes, as announced by the source; 0 if it is unknown
-   *   or IsUpdateAvailable() is false.
+   * @return The installer size in bytes, as announced by the source; 0 if it is unknown,
+   *   for store updates, or when IsUpdateAvailable() is false.
    */
   int64_t GetUpdateSize() const;
+
+  /**
+   * @brief The release channel of the update found by the last check.
+   *
+   * @return `"stable"`, `"beta"` or `"dev"`; `""` if IsUpdateAvailable() is false.
+   */
+  std::string GetUpdateChannel() const;
+
+  /**
+   * @brief The distribution of the update found by the last check.
+   *
+   * @return `"standalone"`, `"appstore"`, `"msstore"` or `"testflight"`; `""` if
+   *   IsUpdateAvailable() is false.
+   */
+  std::string GetUpdateDistribution() const;
+
+  /**
+   * @brief The action required to apply the update found by the last check.
+   *
+   * `"install"` means a signed standalone installer is available through DownloadUpdate()
+   * and InstallUpdate(). `"open-store"` means the update is delivered through an app store
+   * or TestFlight and should be opened through OpenUpdateStore().
+   *
+   * @return `"install"`, `"open-store"`, or `""` if IsUpdateAvailable() is false.
+   */
+  std::string GetUpdateAction() const;
+
+  /**
+   * @brief The resolved official store URL for a store update.
+   *
+   * Resolved with host configuration (SetStoreAppId() / SetStoreUrl()) taking precedence
+   * over the release index, and validated against the official store domains for
+   * GetUpdateDistribution().
+   *
+   * @return The validated store URL, or `""` for standalone updates, when no valid store
+   *   target is configured, or when IsUpdateAvailable() is false.
+   */
+  std::string GetUpdateStoreUrl() const;
 
   /**
    * @brief Download the update found by the last check and verify its signature.
@@ -250,6 +366,29 @@ class Updater {
   bool InstallUpdate();
 
   /**
+   * @brief Open the store or TestFlight page for the update found by the last check.
+   *
+   * Requires IsUpdateAvailable() to be true and GetUpdateAction() to be `"open-store"`.
+   * Resolves the target with host configuration (SetStoreAppId() / SetStoreUrl()) taking
+   * precedence over the release index, tries the native store app URI first, and falls
+   * back to the official HTTPS page when the native store cannot be opened. Never
+   * downloads or installs a package, never executes arbitrary URIs, and does not mark the
+   * update as installed.
+   *
+   * @return true if the store page or its official HTTPS fallback was opened; false
+   *   otherwise, in which case GetErrorCode() and GetErrorMessage() say why.
+   *
+   * @note Platform availability:
+   * macOS: ✅
+   * Windows: ✅
+   * Linux: ✅ (opens the official HTTPS page via xdg-open)
+   * iOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
+   * Android: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
+   * OHOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
+   */
+  bool OpenUpdateStore();
+
+  /**
    * @brief The error message of the last failed action.
    *
    * English, for logs and for showing to the user as-is; an interface that localizes
@@ -267,9 +406,10 @@ class Updater {
    * action is in progress), "unsupported-platform", "no-update" (the action was called
    * before the state it needs), "unknown-source" (SetSource() named a source that is not
    * registered), "invalid-version" (the current version does not follow the version
-   * syntax), "network", "invalid-index", "signature", "cancelled", "permission",
-   * "app-location" or "installer". New codes may be added; existing codes keep their
-   * meaning.
+   * syntax), "invalid-channel", "invalid-distribution", "network", "invalid-index",
+   * "signature", "cancelled", "permission", "app-location", "installer",
+   * "invalid-store-target" or "store-open". New codes may be added; existing codes keep
+   * their meaning.
    *
    * @return The error code; "" when the last action succeeded.
    */
@@ -295,6 +435,10 @@ class Updater {
   std::string source_;
   std::string current_version_;  // "" means the platform default.
   std::string public_key_;
+  std::string channel_;          // "" means "stable".
+  std::string distribution_;     // "" means "standalone".
+  std::string store_app_id_;
+  std::string store_url_;
 
   // The result of the last successful check, the download state, and the last error.
   // The release fields are a flattened copy of the source's internal Release, so that
@@ -302,12 +446,18 @@ class Updater {
   bool update_available_ = false;
   std::string update_version_;
   std::string update_display_version_;
+  std::string update_channel_;
+  std::string update_distribution_;
+  std::string update_action_;
+  std::string update_platform_;
   std::string update_release_notes_;
   std::string update_release_notes_url_;
   std::string update_download_url_;
   std::string update_signature_;
   std::string update_format_;
   std::string update_installer_arguments_;
+  std::string update_store_app_id_;
+  std::string update_store_url_;
   int64_t update_size_ = 0;
 
   bool update_downloaded_ = false;

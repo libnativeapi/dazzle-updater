@@ -28,10 +28,29 @@ const char* ErrorHeadline(const UiStrings& strings, UiErrorStep step) {
       return strings.error_download;
     case UiErrorStep::kInstall:
       return strings.error_install;
+    case UiErrorStep::kOpenStore:
+      return strings.error_open_store;
     case UiErrorStep::kCheck:
       break;
   }
   return strings.error_check;
+}
+
+/// Primary button label for Available: store updates direct to their store instead of
+/// installing a standalone package.
+const char* AvailablePrimaryLabel(const UiStrings& strings, const ContentInput& input) {
+  if (input.update_action == "open-store") {
+    if (input.update_distribution == "appstore") {
+      return strings.update_in_app_store;
+    }
+    if (input.update_distribution == "msstore") {
+      return strings.update_in_microsoft_store;
+    }
+    if (input.update_distribution == "testflight") {
+      return strings.view_in_testflight;
+    }
+  }
+  return strings.install_update;
 }
 
 /// The Error state's text, by GetErrorCode() (../specs/updater-ui.md, "错误文案").
@@ -54,6 +73,15 @@ std::string ErrorText(const UiStrings& strings, const std::string& code, const s
   }
   if (code == "installer") {
     return strings.error_installer;
+  }
+  if (code == "invalid-store-target") {
+    return strings.error_invalid_store_target;
+  }
+  if (code == "store-open") {
+    return strings.error_store_open;
+  }
+  if (code == "invalid-channel" || code == "invalid-distribution") {
+    return strings.error_invalid_config;
   }
   return strings.error_other;
 }
@@ -96,6 +124,7 @@ UiContent BuildContent(const ContentInput& input) {
     case UiState::kAvailable:
     case UiState::kDownloaded: {
       const bool downloaded = input.state == UiState::kDownloaded;
+      const bool is_store = !downloaded && input.update_action == "open-store";
       content.window = UiWindow::kUpdateAvailable;
       content.window_title = Format(t.app_update, {app});
       content.heading = Format(downloaded ? t.downloaded_title : t.available_title, {app});
@@ -108,12 +137,12 @@ UiContent BuildContent(const ContentInput& input) {
         content.notes_link_label = t.view_release_notes;
       }
       content.resizable = !content.notes_markdown.empty();
-      content.checkbox.visible = input.show_automatic_downloads;
-      content.checkbox.checked = input.automatic_downloads_checked;
+      content.checkbox.visible = !is_store && input.show_automatic_downloads;
+      content.checkbox.checked = !is_store && input.automatic_downloads_checked;
       content.checkbox.label = t.automatic_downloads;
       AddButton(&content, t.skip, UiEventKind::kSkip, false);
       AddButton(&content, t.later, UiEventKind::kSecondary, false);
-      AddButton(&content, downloaded ? t.install_and_relaunch : t.install_update,
+      AddButton(&content, downloaded ? t.install_and_relaunch : AvailablePrimaryLabel(t, input),
                 UiEventKind::kPrimary, true);
       break;
     }

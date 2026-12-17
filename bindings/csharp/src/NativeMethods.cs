@@ -36,6 +36,30 @@ internal static partial class NativeMethods
     [LibraryImport(Library)]
     internal static partial nint dazzle_updater_get_public_key();
 
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void dazzle_updater_set_channel(string? channel);
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_channel();
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void dazzle_updater_set_distribution(string? distribution);
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_distribution();
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void dazzle_updater_set_store_app_id(string? appId);
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_store_app_id();
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void dazzle_updater_set_store_url(string? url);
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_store_url();
+
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool dazzle_updater_check_for_updates();
@@ -60,6 +84,18 @@ internal static partial class NativeMethods
     internal static partial long dazzle_updater_get_update_size();
 
     [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_update_channel();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_update_distribution();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_update_action();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_update_store_url();
+
+    [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool dazzle_updater_download_update();
 
@@ -78,6 +114,10 @@ internal static partial class NativeMethods
     internal static partial bool dazzle_updater_install_update();
 
     [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool dazzle_updater_open_update_store();
+
+    [LibraryImport(Library)]
     internal static partial nint dazzle_updater_get_error_message();
 
     [LibraryImport(Library)]
@@ -90,6 +130,12 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library)]
     internal static partial nint dazzle_release_index_source_get_url();
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void dazzle_release_index_source_set_accept_language(string? acceptLanguage);
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_release_index_source_get_accept_language();
 
     // updater_ui_c.h
 

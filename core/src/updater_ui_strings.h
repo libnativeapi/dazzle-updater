@@ -32,12 +32,16 @@ struct UiStrings {
   const char* error_check;
   const char* error_download;
   const char* error_install;
+  const char* error_open_store;
   const char* error_network;
   const char* error_invalid_index;
   const char* error_signature;
   const char* error_permission;    // {0} name
   const char* error_app_location;  // {0} name
   const char* error_installer;
+  const char* error_invalid_store_target;
+  const char* error_store_open;
+  const char* error_invalid_config;
   const char* error_other;
 
   const char* skip;
@@ -55,6 +59,9 @@ struct UiStrings {
   const char* later;
   const char* install_update;
   const char* install_and_relaunch;
+  const char* update_in_app_store;
+  const char* update_in_microsoft_store;
+  const char* view_in_testflight;
   const char* ok;
 };
 

@@ -37,7 +37,7 @@ enum class UiWindow {
 };
 
 /// Which Updater call failed; it picks the Error state's headline.
-enum class UiErrorStep { kCheck, kDownload, kInstall };
+enum class UiErrorStep { kCheck, kDownload, kInstall, kOpenStore };
 
 /// What the user did. The state machine turns it into the next state and the next
 /// Updater call; the backend only reports it.

@@ -5,6 +5,7 @@ import argparse
 import base64
 import contextlib
 import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 import server
@@ -238,6 +240,152 @@ class CoreIntegrationTests(unittest.TestCase):
                             self.assertEqual(result.returncode, 0, output)
                             self.assertIn("up to date" if scenario in no_update
                                           else "downloaded and signature verified", output)
+
+    def test_accept_language_channel_distribution_and_store_over_real_http(self):
+        signer = server.ROOT / "core/build/tests/fixture_signer"
+        updater = server.ROOT / "core/build/examples/updater_example/updater_example"
+        if not signer.is_file() or not updater.is_file():
+            self.skipTest("build fixture_signer and updater_example with make test-server-test")
+
+        host_platform = {"Darwin": "macos", "Windows": "windows"}.get(
+            server.platform.system(), "linux")
+        args = argparse.Namespace(signer=signer, package=None, version="2.0.0", format="zip",
+                                  platform=host_platform, arch="universal", installer_arguments="")
+        recorded = []
+
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = server.Fixture.generate(args, Path(directory))
+            asset_bytes = fixture.assets["0"].read_bytes()
+            signature = fixture.document["releases"][0]["assets"][0]["signature"]
+
+            class DynamicHandler(BaseHTTPRequestHandler):
+                def log_message(self, *_):
+                    pass
+
+                def do_GET(self):
+                    parts = urlsplit(self.path)
+                    query = parse_qs(parts.query)
+                    accept_headers = self.headers.get_all("Accept-Language") or []
+                    recorded.append({
+                        "path": parts.path,
+                        "query": query,
+                        "accept_headers": accept_headers,
+                    })
+                    if parts.path == "/releases/index.json":
+                        lang = accept_headers[0] if accept_headers else ""
+                        channel = query.get("channel", ["stable"])[0]
+                        distribution = query.get("distribution", ["standalone"])[0]
+                        notes = {
+                            "zh-Hans": "## 中文说明\n\n简体中文更新日志",
+                            "zh-Hant": "## 繁體說明\n\n繁體中文更新日誌",
+                            "en-US": "## English Notes\n\nEnglish changelog",
+                        }.get(lang, "## Default Notes")
+                        notes_url = f"https://example.com/notes/{lang or 'default'}"
+                        base = f"http://127.0.0.1:{self.server.server_port}"
+                        if distribution == "standalone":
+                            release = {
+                                "version": "2.0.0",
+                                "channel": channel,
+                                "distribution": "standalone",
+                                "releaseNotes": notes,
+                                "releaseNotesUrl": notes_url,
+                                "assets": [{
+                                    "platform": host_platform,
+                                    "arch": "universal",
+                                    "format": "zip",
+                                    "url": base + "/pkg/update.zip",
+                                    "size": len(asset_bytes),
+                                    "signature": signature,
+                                }],
+                            }
+                        else:
+                            release = {
+                                "version": "1.1.0",
+                                "channel": channel,
+                                "distribution": distribution,
+                                "storeAppId": "6448123456" if distribution == "appstore" else (
+                                    "9NBLGGH4NNS1" if distribution == "msstore" else "AbCdEf12"
+                                ),
+                                "releaseNotes": notes,
+                                "releaseNotesUrl": notes_url,
+                                "assets": [],
+                            }
+                        body = json.dumps({"schema": 1, "releases": [release]}).encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    elif parts.path == "/pkg/update.zip":
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Content-Length", str(len(asset_bytes)))
+                        self.end_headers()
+                        self.wfile.write(asset_bytes)
+                    else:
+                        self.send_error(404)
+
+            with ThreadingHTTPServer(("127.0.0.1", 0), DynamicHandler) as httpd:
+                thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02})
+                thread.start()
+                try:
+                    base = f"http://127.0.0.1:{httpd.server_port}"
+                    index_url = f"{base}/releases/index.json"
+
+                    # 1. Standalone with Accept-Language: zh-Hans -> index gets header once,
+                    #    same-origin installer download does NOT inherit zh-Hans.
+                    result = subprocess.run(
+                        [str(updater), index_url, fixture.public_key, "1.0.0",
+                         "--channel", "beta", "--distribution", "standalone",
+                         "--accept-language", "zh-Hans"],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("简体中文更新日志", result.stdout)
+                    self.assertIn("https://example.com/notes/zh-Hans", result.stdout)
+                    self.assertIn("downloaded and signature verified", result.stdout)
+
+                    index_req, pkg_req = recorded[0], recorded[1]
+                    self.assertEqual(index_req["query"], {"channel": ["beta"], "distribution": ["standalone"]})
+                    self.assertEqual(index_req["accept_headers"], ["zh-Hans"])
+                    self.assertNotIn("zh-Hans", pkg_req["accept_headers"])
+
+                    # 2. Same URL with en-US returns English notes without stale cache reuse.
+                    recorded.clear()
+                    result = subprocess.run(
+                        [str(updater), index_url, fixture.public_key, "1.0.0",
+                         "--channel", "beta", "--distribution", "standalone",
+                         "--accept-language", "en-US"],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("English changelog", result.stdout)
+                    self.assertIn("https://example.com/notes/en-US", result.stdout)
+                    self.assertEqual(recorded[0]["accept_headers"], ["en-US"])
+
+                    # 3. Store distributions with assets: [] perform zero downloads and report open-store.
+                    for dist, expected_url in (
+                        ("appstore", "https://apps.apple.com/app/id6448123456"),
+                        ("msstore", "https://apps.microsoft.com/detail/9NBLGGH4NNS1"),
+                        ("testflight", "https://testflight.apple.com/join/AbCdEf12"),
+                    ):
+                        recorded.clear()
+                        result = subprocess.run(
+                            [str(updater), index_url, "", "1.0.0",
+                             "--channel", "beta" if dist == "testflight" else "stable",
+                             "--distribution", dist, "--accept-language", "zh-Hant"],
+                            capture_output=True, text=True, timeout=15,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertIn("action=open-store", result.stdout)
+                        self.assertIn(expected_url, result.stdout)
+                        self.assertIn("繁體中文更新日誌", result.stdout)
+                        self.assertEqual(len(recorded), 1)
+                        self.assertEqual(recorded[0]["path"], "/releases/index.json")
+                        self.assertEqual(recorded[0]["accept_headers"], ["zh-Hant"])
+                finally:
+                    httpd.shutdown()
+                    thread.join(timeout=5)
 
 
 if __name__ == "__main__":

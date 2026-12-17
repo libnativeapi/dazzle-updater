@@ -111,7 +111,7 @@ namespace {
 class MacosHttpImpl final : public HttpClient::Impl {
  public:
   HttpResult Get(const std::string& url, const std::string& destination_path,
-                 const HttpProgress& progress) override {
+                 const HttpProgress& progress, const HttpRequestOptions& options) override {
     HttpResult result;
     @autoreleasepool {
       HttpTransferState state;
@@ -141,6 +141,14 @@ class MacosHttpImpl final : public HttpClient::Impl {
                                                   [NSString stringWithUTF8String:url.c_str()]]];
       // A cached release index or installer would defeat the point of checking.
       [request setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+      for (const HttpHeader& header : options.headers) {
+        NSString* name = [NSString stringWithUTF8String:header.name.c_str()];
+        NSString* value = [NSString stringWithUTF8String:header.value.c_str()];
+        if (name && value) {
+          // setValue:forHTTPHeaderField: replaces any default header of the same name.
+          [request setValue:value forHTTPHeaderField:name];
+        }
+      }
       NSURLSessionDataTask* task = [session dataTaskWithRequest:request];
       [task resume];
 

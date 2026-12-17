@@ -220,7 +220,11 @@ stateDiagram-v2
   之后调用 `CheckForUpdates()` 直接显示 Downloaded，不重新检查（重新检查会让 Updater 清空结果）；
   `CheckForUpdatesInBackground()` 什么都不做。进程退出后不保留，这是 Updater"状态不持久化"的直接结果。
 - 复选框"以后自动下载并安装更新"对应 `SetAutomaticDownloadsEnabled()`，勾选即写入用户偏好，
-  不需要等用户点按钮；`IsAutomaticDownloadsAllowed()` 为 false 时不显示。
+  不需要等用户点按钮；`IsAutomaticDownloadsAllowed()` 为 false 或当前为商店分发更新（`GetUpdateAction() == "open-store"`）时不显示。
+- 商店分发更新（`appstore`、`msstore`、`testflight`）：
+  - 主按钮文案按分发平台显示：**前往 App Store 更新**（`Update in App Store`）、**前往 Microsoft Store 更新**（`Update in Microsoft Store`）或 **在 TestFlight 中查看**（`View in TestFlight`）。
+  - 手动检查与后台检查均只显示 Available 窗口，不自动下载，也不自动打开商店；必须等待用户点击主按钮才调用 `Updater::OpenUpdateStore()`。
+  - 打开商店成功后关闭窗口，不退出应用，也不标记安装成功；打开失败（如目标缺失、非法或系统无法打开）时切到 Error 状态，标题为"打开应用商店时出错"（`An error occurred while opening the store.`）。
 - 更新说明为空但有 `GetUpdateReleaseNotesUrl()` 时，UpdateAvailableWindow 显示"查看更新说明"链接，
   用系统浏览器打开，此时没有更新说明区域，窗口为固定大小。
 - Installing 状态没有按钮，窗口也不能关闭。
@@ -272,6 +276,9 @@ Error 状态的说明按 Updater 的 `GetErrorCode()`（见 [updater.md](updater
 | `permission` | 没有权限替换 {应用名}。请在"系统设置 → 隐私与安全性 → App 管理"中允许 {应用名} 修改应用（macOS），或以有权限的账户运行。 |
 | `app-location` | {应用名} 正在从只读或临时位置运行，无法原地更新。请将它移到"应用程序"文件夹，从那里重新打开后再试。 |
 | `installer` | 无法启动安装程序。请稍后再试。 |
+| `invalid-store-target` | 未配置有效的应用商店页面地址。请稍后再试，或联系开发者。 |
+| `store-open` | 无法打开应用商店页面。请检查系统设置或网络连接后再试。 |
+| `invalid-channel` / `invalid-distribution` | 更新渠道或分发平台配置无效。请联系开发者。 |
 | 其它 | 发生了未知错误。请稍后再试。 |
 
 `permission` 与 `app-location` 的文案目前是按 macOS 写的（"系统设置 → 隐私与安全性 → App 管理"、

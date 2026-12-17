@@ -24,3 +24,20 @@ char* dazzle_release_index_source_get_url(void) {
     return nullptr;
   }
 }
+
+void dazzle_release_index_source_set_accept_language(const char* accept_language) {
+  try {
+    dazzle_updater::ReleaseIndexSource::GetInstance().SetAcceptLanguage(std::string(accept_language ? accept_language : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_release_index_source_set_accept_language");
+  }
+}
+
+char* dazzle_release_index_source_get_accept_language(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::ReleaseIndexSource::GetInstance().GetAcceptLanguage());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_release_index_source_get_accept_language");
+    return nullptr;
+  }
+}

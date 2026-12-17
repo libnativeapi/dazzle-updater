@@ -7,16 +7,26 @@ final class UpdaterTests: XCTestCase {
     override func setUp() {
         super.setUp()
         Updater.shared.source = nil
+        Updater.shared.channel = nil
+        Updater.shared.distribution = nil
+        Updater.shared.storeAppID = nil
+        Updater.shared.storeURL = nil
         Updater.shared.currentVersion = "1.0.0"
         Updater.shared.publicKey = nil
         ReleaseIndexSource.shared.url = nil
+        ReleaseIndexSource.shared.acceptLanguage = nil
         // A new check clears release and download state left by a previous test.
         _ = Updater.shared.checkForUpdates()
     }
 
     override func tearDown() {
         ReleaseIndexSource.shared.url = nil
+        ReleaseIndexSource.shared.acceptLanguage = nil
         Updater.shared.source = nil
+        Updater.shared.channel = nil
+        Updater.shared.distribution = nil
+        Updater.shared.storeAppID = nil
+        Updater.shared.storeURL = nil
         _ = Updater.shared.checkForUpdates()
         Updater.shared.currentVersion = nil
         Updater.shared.publicKey = nil
@@ -137,6 +147,40 @@ final class UpdaterTests: XCTestCase {
         XCTAssertFalse(updater.isUpdateAvailable)
         XCTAssertNil(updater.updateVersion)
         XCTAssertEqual(updater.updateSize, 0)
+
+        // Runtime Accept-Language switch on the same URL + download header isolation.
+        updater.currentVersion = "1.0.0"
+        updater.publicKey = "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+        ReleaseIndexSource.shared.acceptLanguage = "zh-Hans"
+        XCTAssertTrue(updater.checkForUpdates(), updater.errorMessage ?? "zh-Hans check failed")
+        XCTAssertEqual(updater.updateReleaseNotes, "## 中文更新\n\n简体中文说明")
+        XCTAssertEqual(updater.updateReleaseNotesURL, base + "/notes/zh-Hans")
+        // Fixture server returns HTTP 400 if installer download inherits zh-Hans.
+        XCTAssertTrue(updater.downloadUpdate(), updater.errorMessage ?? "download inherited Accept-Language")
+
+        ReleaseIndexSource.shared.acceptLanguage = "en-US"
+        XCTAssertTrue(updater.checkForUpdates(), updater.errorMessage ?? "en-US check failed")
+        XCTAssertEqual(updater.updateReleaseNotes, "## English Update\n\nEnglish notes")
+        XCTAssertEqual(updater.updateReleaseNotesURL, base + "/notes/en-US")
+
+        // Clearing acceptLanguage restores platform default HTTP behavior.
+        ReleaseIndexSource.shared.acceptLanguage = nil
+        XCTAssertTrue(updater.checkForUpdates(), updater.errorMessage ?? "default lang check failed")
+        XCTAssertEqual(updater.updateReleaseNotes, "## 更新\n\nSwift 支持")
+        XCTAssertEqual(updater.updateReleaseNotesURL, base + "/notes")
+
+        // Store distribution (beta + testflight) with assets: [].
+        updater.channel = "beta"
+        updater.distribution = "testflight"
+        XCTAssertTrue(updater.checkForUpdates(), updater.errorMessage ?? "testflight check failed")
+        XCTAssertTrue(updater.isUpdateAvailable)
+        XCTAssertEqual(updater.updateVersion, "1.1.0")
+        XCTAssertEqual(updater.updateChannel, "beta")
+        XCTAssertEqual(updater.updateDistribution, "testflight")
+        XCTAssertEqual(updater.updateAction, "open-store")
+        XCTAssertEqual(updater.updateStoreURL, "https://testflight.apple.com/join/AbCdEf12")
+        XCTAssertFalse(updater.downloadUpdate())
+        XCTAssertEqual(updater.errorCode, "no-update")
         #endif
     }
 

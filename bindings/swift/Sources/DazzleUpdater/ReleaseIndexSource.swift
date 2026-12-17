@@ -27,4 +27,25 @@ public final class ReleaseIndexSource: Sendable {
         get { takeCString(dazzle_release_index_source_get_url()) }
         set { (newValue ?? "").withCString { urlPointer in dazzle_release_index_source_set_url(urlPointer) } }
     }
+
+    /// Get the `Accept-Language` header value configured for index requests.
+    ///
+    /// Returns the configured language tag, or `""` when using the platform HTTP default.
+    ///
+    /// Set the `Accept-Language` header sent when fetching the release index.
+    ///
+    /// Lets a localized release-index endpoint return `releaseNotes` and `releaseNotesUrl`
+    /// in the application's language rather than the operating system's locale. The setting
+    /// applies only to release-index requests; installer downloads never inherit it.
+    ///
+    /// Pass a language tag such as `"zh-Hans"`, `"zh-Hant"` or `"en-US"`. Passing `""` clears
+    /// the override and restores the platform HTTP stack's default behavior. Values containing
+    /// line breaks, control characters, or non-ASCII bytes are rejected and leave the current
+    /// value unchanged.
+    ///
+    /// An empty string comes back as `nil`.
+    public var acceptLanguage: String? {
+        get { takeCString(dazzle_release_index_source_get_accept_language()) }
+        set { (newValue ?? "").withCString { acceptLanguagePointer in dazzle_release_index_source_set_accept_language(acceptLanguagePointer) } }
+    }
 }

@@ -1,5 +1,6 @@
 #include "release_index_parse.h"
 
+#include "store_target.h"
 #include "version.h"
 
 #include "../third_party/nlohmann/json.hpp"
@@ -60,6 +61,70 @@ void OptionalInteger(const nlohmann::json& object, const char* key, int64_t* val
                                        : found->get<int64_t>();
 }
 
+/// Whether the machine satisfies `minimum_system_version`. An unknown machine version
+/// cannot be held back by a minimum.
+bool MeetsMinimumSystemVersion(const std::string& minimum_system_version,
+                               const std::string& system_version) {
+  if (minimum_system_version.empty() || system_version.empty()) {
+    return true;
+  }
+  Version minimum;
+  Version system;
+  if (Version::Parse(minimum_system_version, &minimum) && Version::Parse(system_version, &system) &&
+      system.CompareTo(minimum) < 0) {
+    return false;
+  }
+  return true;
+}
+
+/// Whether optional `platform` / `platforms` / `arch` / `minimumSystemVersion` filters on
+/// a release or distribution entry match `query`.
+bool EntryPlatformApplies(const nlohmann::json& object, const UpdateQuery& query,
+                          bool* exact_arch) {
+  *exact_arch = false;
+  const auto platform_it = object.find("platform");
+  const auto platforms_it = object.find("platforms");
+  if (platform_it != object.end()) {
+    if (!platform_it->is_string() || platform_it->get<std::string>() != query.platform) {
+      return false;
+    }
+  } else if (platforms_it != object.end()) {
+    if (!platforms_it->is_array()) {
+      return false;
+    }
+    bool matched = false;
+    for (const nlohmann::json& item : *platforms_it) {
+      if (item.is_string() && item.get<std::string>() == query.platform) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      return false;
+    }
+  }
+
+  std::string arch = kUniversalArch;
+  const auto arch_it = object.find("arch");
+  if (arch_it != object.end()) {
+    if (!arch_it->is_string() || arch_it->get<std::string>().empty()) {
+      return false;
+    }
+    arch = arch_it->get<std::string>();
+  }
+  if (arch == query.arch) {
+    *exact_arch = true;
+  } else if (arch == kUniversalArch) {
+    *exact_arch = false;
+  } else {
+    return false;
+  }
+
+  std::string minimum_system_version;
+  OptionalString(object, "minimumSystemVersion", &minimum_system_version);
+  return MeetsMinimumSystemVersion(minimum_system_version, query.system_version);
+}
+
 /// One `assets` entry, as far as dazzle_updater reads it.
 struct Asset {
   std::string platform;
@@ -105,16 +170,94 @@ bool AssetApplies(const Asset& asset, const UpdateQuery& query, bool* exact_arch
   } else {
     return false;
   }
-  // A machine whose system version is unknown cannot be held back by a minimum.
-  if (!asset.minimum_system_version.empty() && !query.system_version.empty()) {
-    Version minimum;
-    Version system;
-    if (Version::Parse(asset.minimum_system_version, &minimum) &&
-        Version::Parse(query.system_version, &system) && system.CompareTo(minimum) < 0) {
-      return false;
+  return MeetsMinimumSystemVersion(asset.minimum_system_version, query.system_version);
+}
+
+struct DistributionMatch {
+  bool matched = false;
+  std::string store_app_id;
+  std::string store_url;
+};
+
+/// Resolves whether `entry` matches `query_distribution` on `query`'s platform.
+DistributionMatch MatchDistribution(const nlohmann::json& entry, const std::string& root_distribution,
+                                    const std::string& query_distribution,
+                                    const UpdateQuery& query) {
+  DistributionMatch result;
+  std::string release_store_app_id;
+  std::string release_store_url;
+  OptionalString(entry, "storeAppId", &release_store_app_id);
+  OptionalString(entry, "storeUrl", &release_store_url);
+
+  const auto distributions_it = entry.find("distributions");
+  if (distributions_it != entry.end()) {
+    if (!distributions_it->is_array()) {
+      return result;
+    }
+    bool best_exact = false;
+    for (const nlohmann::json& item : *distributions_it) {
+      if (item.is_string()) {
+        const std::string dist = ToLowerAscii(item.get<std::string>());
+        if (dist != query_distribution) {
+          continue;
+        }
+        bool exact = false;
+        if (IsStoreDistribution(dist) && !EntryPlatformApplies(entry, query, &exact)) {
+          continue;
+        }
+        if (!result.matched || (exact && !best_exact)) {
+          result.matched = true;
+          best_exact = exact;
+          result.store_app_id = release_store_app_id;
+          result.store_url = release_store_url;
+        }
+      } else if (item.is_object()) {
+        std::string dist;
+        if (!RequiredString(item, "distribution", &dist)) {
+          continue;
+        }
+        dist = ToLowerAscii(dist);
+        if (dist != query_distribution) {
+          continue;
+        }
+        bool exact = false;
+        if (!EntryPlatformApplies(item, query, &exact)) {
+          continue;
+        }
+        if (!result.matched || (exact && !best_exact)) {
+          result.matched = true;
+          best_exact = exact;
+          result.store_app_id = release_store_app_id;
+          result.store_url = release_store_url;
+          OptionalString(item, "storeAppId", &result.store_app_id);
+          OptionalString(item, "storeUrl", &result.store_url);
+        }
+      }
+    }
+    return result;
+  }
+
+  std::string entry_distribution = root_distribution;
+  const auto dist_it = entry.find("distribution");
+  if (dist_it != entry.end()) {
+    if (!dist_it->is_string()) {
+      return result;
+    }
+    entry_distribution = ToLowerAscii(dist_it->get<std::string>());
+  }
+  if (!IsValidDistribution(entry_distribution) || entry_distribution != query_distribution) {
+    return result;
+  }
+  if (IsStoreDistribution(entry_distribution)) {
+    bool exact = false;
+    if (!EntryPlatformApplies(entry, query, &exact)) {
+      return result;
     }
   }
-  return true;
+  result.matched = true;
+  result.store_app_id = release_store_app_id;
+  result.store_url = release_store_url;
+  return result;
 }
 
 }  // namespace
@@ -122,6 +265,19 @@ bool AssetApplies(const Asset& asset, const UpdateQuery& query, bool* exact_arch
 bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Release* release,
                        bool* found, std::string* error, std::string* error_code) {
   *found = false;
+  const std::string query_channel = NormalizeChannel(query.channel);
+  if (!IsValidChannel(query_channel)) {
+    *error = "the channel \"" + query.channel + "\" is not supported";
+    *error_code = "invalid-channel";
+    return false;
+  }
+  const std::string query_distribution = NormalizeDistribution(query.distribution);
+  if (!IsValidDistribution(query_distribution)) {
+    *error = "the distribution \"" + query.distribution + "\" is not supported";
+    *error_code = "invalid-distribution";
+    return false;
+  }
+
   const nlohmann::json root = nlohmann::json::parse(document, nullptr, false);
   if (root.is_discarded() || !root.is_object()) {
     *error = "the release index is not a JSON object";
@@ -149,6 +305,17 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
     return false;
   }
 
+  // Legacy documents without channel or distribution default to stable + standalone.
+  std::string root_channel = "stable";
+  if (const auto root_ch_it = root.find("channel"); root_ch_it != root.end()) {
+    root_channel = root_ch_it->is_string() ? ToLowerAscii(root_ch_it->get<std::string>()) : "";
+  }
+  std::string root_distribution = "standalone";
+  if (const auto root_dist_it = root.find("distribution"); root_dist_it != root.end()) {
+    root_distribution =
+        root_dist_it->is_string() ? ToLowerAscii(root_dist_it->get<std::string>()) : "";
+  }
+
   bool have_best = false;
   Version best_version;
   Release best;
@@ -167,45 +334,80 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
     if (candidate_version.CompareTo(current) <= 0) {
       continue;
     }
-    const auto assets = entry.find("assets");
-    if (assets == entry.end() || !assets->is_array()) {
+
+    // Channel intersection: never cross channels.
+    std::string entry_channel = root_channel;
+    const auto channel_it = entry.find("channel");
+    if (channel_it != entry.end()) {
+      if (!channel_it->is_string()) {
+        continue;
+      }
+      entry_channel = ToLowerAscii(channel_it->get<std::string>());
+    }
+    if (!IsValidChannel(entry_channel) || entry_channel != query_channel) {
       continue;
     }
 
-    bool have_asset = false;
-    bool asset_exact = false;
-    Asset best_asset;
-    for (const nlohmann::json& asset_json : *assets) {
-      Asset asset;
-      if (!ParseAsset(asset_json, &asset)) {
-        continue;
-      }
-      bool exact = false;
-      if (!AssetApplies(asset, query, &exact)) {
-        continue;
-      }
-      if (!have_asset || (exact && !asset_exact)) {
-        have_asset = true;
-        asset_exact = exact;
-        best_asset = asset;
-      }
-    }
-    if (!have_asset) {
+    // Distribution intersection: never switch distributions.
+    const DistributionMatch dist_match =
+        MatchDistribution(entry, root_distribution, query_distribution, query);
+    if (!dist_match.matched) {
       continue;
     }
+
+    const auto assets = entry.find("assets");
+    if (query_distribution == "standalone") {
+      if (assets == entry.end() || !assets->is_array()) {
+        continue;
+      }
+      bool have_asset = false;
+      bool asset_exact = false;
+      Asset best_asset;
+      for (const nlohmann::json& asset_json : *assets) {
+        Asset asset;
+        if (!ParseAsset(asset_json, &asset)) {
+          continue;
+        }
+        bool exact = false;
+        if (!AssetApplies(asset, query, &exact)) {
+          continue;
+        }
+        if (!have_asset || (exact && !asset_exact)) {
+          have_asset = true;
+          asset_exact = exact;
+          best_asset = asset;
+        }
+      }
+      if (!have_asset) {
+        continue;
+      }
+      candidate.action = "install";
+      candidate.download_url = best_asset.url;
+      candidate.size = best_asset.size;
+      candidate.signature = best_asset.signature;
+      candidate.format = best_asset.format;
+      candidate.installer_arguments = best_asset.installer_arguments;
+    } else {
+      // Store distribution: assets may be empty or omitted; standalone packages are never
+      // selected for a store distribution even if present on the same release.
+      if (assets != entry.end() && !assets->is_array()) {
+        continue;
+      }
+      candidate.action = "open-store";
+      candidate.store_app_id = dist_match.store_app_id;
+      candidate.store_url = dist_match.store_url;
+    }
+
     if (have_best && candidate_version.CompareTo(best_version) <= 0) {
       continue;
     }
 
+    candidate.channel = query_channel;
+    candidate.distribution = query_distribution;
     candidate.display_version = candidate.version;
     OptionalString(entry, "displayVersion", &candidate.display_version);
     OptionalString(entry, "releaseNotes", &candidate.release_notes);
     OptionalString(entry, "releaseNotesUrl", &candidate.release_notes_url);
-    candidate.download_url = best_asset.url;
-    candidate.size = best_asset.size;
-    candidate.signature = best_asset.signature;
-    candidate.format = best_asset.format;
-    candidate.installer_arguments = best_asset.installer_arguments;
 
     best = candidate;
     best_version = candidate_version;

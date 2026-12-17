@@ -9,7 +9,8 @@ namespace {
 
 class UnsupportedHttpImpl final : public HttpClient::Impl {
  public:
-  HttpResult Get(const std::string&, const std::string&, const HttpProgress&) override {
+  HttpResult Get(const std::string&, const std::string&, const HttpProgress&,
+                 const HttpRequestOptions&) override {
     HttpResult result;
     result.error = "not supported on this platform";
     result.error_code = "unsupported-platform";

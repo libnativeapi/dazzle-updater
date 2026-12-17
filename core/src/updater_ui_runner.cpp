@@ -228,6 +228,15 @@ void UiRunner::StartInstallLocked() {
   EnqueueLocked([this, round] { RunInstall(round); });
 }
 
+void UiRunner::StartOpenStoreLocked() {
+  if (open_store_in_flight_) {
+    return;
+  }
+  open_store_in_flight_ = true;
+  const uint64_t round = round_;
+  EnqueueLocked([this, round] { RunOpenStore(round); });
+}
+
 void UiRunner::RunCheck() {
   const bool checked = port_.CheckForUpdates();  // blocks; the lock is not held
 
@@ -265,7 +274,8 @@ void UiRunner::RunCheck() {
     preferences_.skipped_version.clear();
     preferences_store_.Write(preferences_);
   }
-  if (automatic_downloads_allowed_ && preferences_.automatic_downloads) {
+  if (port_.GetUpdateAction() != "open-store" && automatic_downloads_allowed_ &&
+      preferences_.automatic_downloads) {
     StartDownloadLocked(/*silent=*/true);
     return;
   }
@@ -331,6 +341,23 @@ void UiRunner::RunInstall(uint64_t round) {
   backend_.QuitApplication();
 }
 
+void UiRunner::RunOpenStore(uint64_t round) {
+  const bool opened = port_.OpenUpdateStore();  // blocks; the lock is not held
+
+  std::lock_guard<std::mutex> lock(mutex_);
+  open_store_in_flight_ = false;
+  if (round_ != round) {
+    return;
+  }
+  if (!opened) {
+    ShowErrorLocked(UiErrorStep::kOpenStore);
+    return;
+  }
+  // Opening the store does not install the update or quit the application; subsequent
+  // checks judge by the actual running version.
+  HideLocked();
+}
+
 void UiRunner::OnEventLocked(const UiEvent& event) {
   // The check box reports its own change, whether or not the round went on.
   if (event.kind == UiEventKind::kCheckboxChanged) {
@@ -375,7 +402,11 @@ void UiRunner::OnEventLocked(const UiEvent& event) {
       switch (event.kind) {
         case UiEventKind::kPrimary:
           if (state_ == UiState::kAvailable) {
-            StartDownloadLocked(/*silent=*/false);
+            if (port_.GetUpdateAction() == "open-store") {
+              StartOpenStoreLocked();
+            } else {
+              StartDownloadLocked(/*silent=*/false);
+            }
           } else {
             StartInstallLocked();
           }
@@ -466,15 +497,20 @@ UiContent UiRunner::ContentLocked(UiState state) const {
   input.current_version = port_.GetCurrentVersion();
   input.update_version = port_.GetUpdateVersion();
   input.update_display_version = port_.GetUpdateDisplayVersion();
+  input.update_distribution = port_.GetUpdateDistribution();
+  input.update_action = port_.GetUpdateAction();
   input.release_notes = port_.GetUpdateReleaseNotes();
   input.release_notes_url = port_.GetUpdateReleaseNotesUrl();
   input.update_size = port_.GetUpdateSize();
   input.progress = port_.GetDownloadProgress();
   input.error_code = port_.GetErrorCode();
   input.error_message = port_.GetErrorMessage();
-  input.show_automatic_downloads = automatic_downloads_allowed_;
+  const bool store_distribution = port_.GetDistribution() != "standalone";
+  input.show_automatic_downloads =
+      automatic_downloads_allowed_ &&
+      !(state == UiState::kPermission && store_distribution);
   input.automatic_downloads_checked = state == UiState::kPermission
-                                          ? permission_downloads_
+                                          ? (!store_distribution && permission_downloads_)
                                           : (automatic_downloads_allowed_ &&
                                              preferences_.automatic_downloads);
   return BuildContent(input);

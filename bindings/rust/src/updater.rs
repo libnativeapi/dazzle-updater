@@ -101,6 +101,96 @@ impl Updater {
         unsafe { ffi::dazzle_updater_set_public_key(public_key.as_ptr()) }
     }
 
+    /// Get the release channel to check.
+    ///
+    /// Returns the channel set with `set_channel()`, or `"stable"` if none has been set.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn channel(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_channel()) }
+    }
+
+    /// Set the release channel to check.
+    ///
+    /// Supported channels are `"stable"` (default), `"beta"`, and `"dev"`. Checks never fall
+    /// back across channels or downgrade an already-installed higher version.
+    ///
+    /// - `channel`: The release channel, e.g. `"stable"`, `"beta"`, or `"dev"`; `""`
+    ///   restores `"stable"`. An unsupported value makes `check_for_updates()` fail with the
+    ///   `"invalid-channel"` error code.
+    pub fn set_channel(&self, channel: &str) {
+        let channel = to_c_string(channel);
+        unsafe { ffi::dazzle_updater_set_channel(channel.as_ptr()) }
+    }
+
+    /// Get the distribution channel of the running build.
+    ///
+    /// Returns the distribution set with `set_distribution()`, or `"standalone"` if none has
+    ///   been set.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn distribution(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_distribution()) }
+    }
+
+    /// Set the distribution channel of the running build.
+    ///
+    /// Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`, and
+    /// `"testflight"`. Independent of OS, architecture, and release channel. Store
+    /// distributions never download or install standalone packages; they direct the user to
+    /// the store via `open_update_store()`.
+    ///
+    /// - `distribution`: The distribution, e.g. `"standalone"`, `"appstore"`, `"msstore"`,
+    ///   or `"testflight"`; `""` restores `"standalone"`. An unsupported value makes
+    ///   `check_for_updates()` fail with the `"invalid-distribution"` error code.
+    pub fn set_distribution(&self, distribution: &str) {
+        let distribution = to_c_string(distribution);
+        unsafe { ffi::dazzle_updater_set_distribution(distribution.as_ptr()) }
+    }
+
+    /// Get the configured store application identifier.
+    ///
+    /// Returns the identifier set with `set_store_app_id()`, or `""` if none has been set.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn store_app_id(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_store_app_id()) }
+    }
+
+    /// Set the store application identifier for store distributions.
+    ///
+    /// Takes precedence over `set_store_url()` and over any store target in the release index.
+    /// Examples: `"6448123456"` (App Store numeric ID), `"9NBLGGH4NNS1"` (Microsoft Store
+    /// product ID), or `"AbCdEf12"` (TestFlight public beta code).
+    ///
+    /// - `app_id`: The store application identifier, or `""` to clear it.
+    pub fn set_store_app_id(&self, app_id: &str) {
+        let app_id = to_c_string(app_id);
+        unsafe { ffi::dazzle_updater_set_store_app_id(app_id.as_ptr()) }
+    }
+
+    /// Get the configured store URL.
+    ///
+    /// Returns the URL set with `set_store_url()`, or `""` if none has been set.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn store_url(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_store_url()) }
+    }
+
+    /// Set a trusted store product or testing URL for store distributions.
+    ///
+    /// Used when `set_store_app_id()` is empty; takes precedence over any store target in the
+    /// release index. Must use an official store scheme or HTTPS host matching
+    /// `distribution()` (for example `https://apps.apple.com/...`,
+    /// `https://apps.microsoft.com/...`, or `https://testflight.apple.com/...`).
+    ///
+    /// - `url`: The trusted store URL, or `""` to clear it.
+    pub fn set_store_url(&self, url: &str) {
+        let url = to_c_string(url);
+        unsafe { ffi::dazzle_updater_set_store_url(url.as_ptr()) }
+    }
+
     /// Whether the last check found an update.
     ///
     /// Returns true if `check_for_updates()` found a release newer than `current_version()`.
@@ -153,10 +243,56 @@ impl Updater {
 
     /// The size of the update's installer.
     ///
-    /// Returns the installer size in bytes, as announced by the source; 0 if it is unknown
-    ///   or `is_update_available()` is false.
+    /// Returns the installer size in bytes, as announced by the source; 0 if it is unknown,
+    ///   for store updates, or when `is_update_available()` is false.
     pub fn update_size(&self) -> i64 {
         unsafe { ffi::dazzle_updater_get_update_size() }
+    }
+
+    /// The release channel of the update found by the last check.
+    ///
+    /// Returns `"stable"`, `"beta"` or `"dev"`; `""` if `is_update_available()` is false.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn update_channel(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_update_channel()) }
+    }
+
+    /// The distribution of the update found by the last check.
+    ///
+    /// Returns `"standalone"`, `"appstore"`, `"msstore"` or `"testflight"`; `""` if
+    ///   `is_update_available()` is false.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn update_distribution(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_update_distribution()) }
+    }
+
+    /// The action required to apply the update found by the last check.
+    ///
+    /// `"install"` means a signed standalone installer is available through `download_update()`
+    /// and `install_update()`. `"open-store"` means the update is delivered through an app store
+    /// or TestFlight and should be opened through `open_update_store()`.
+    ///
+    /// Returns `"install"`, `"open-store"`, or `""` if `is_update_available()` is false.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn update_action(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_update_action()) }
+    }
+
+    /// The resolved official store URL for a store update.
+    ///
+    /// Resolved with host configuration (`set_store_app_id()` / `set_store_url()`) taking precedence
+    /// over the release index, and validated against the official store domains for
+    /// `update_distribution()`.
+    ///
+    /// Returns the validated store URL, or `""` for standalone updates, when no valid store
+    ///   target is configured, or when `is_update_available()` is false.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn update_store_url(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_get_update_store_url()) }
     }
 
     /// The progress of the download started by `download_update()`.
@@ -198,9 +334,10 @@ impl Updater {
     /// action is in progress), "unsupported-platform", "no-update" (the action was called
     /// before the state it needs), "unknown-source" (`set_source()` named a source that is not
     /// registered), "invalid-version" (the current version does not follow the version
-    /// syntax), "network", "invalid-index", "signature", "cancelled", "permission",
-    /// "app-location" or "installer". New codes may be added; existing codes keep their
-    /// meaning.
+    /// syntax), "invalid-channel", "invalid-distribution", "network", "invalid-index",
+    /// "signature", "cancelled", "permission", "app-location", "installer",
+    /// "invalid-store-target" or "store-open". New codes may be added; existing codes keep
+    /// their meaning.
     ///
     /// Returns the error code; "" when the last action succeeded.
     ///
@@ -278,5 +415,28 @@ impl Updater {
     /// OHOS: ❌ (returns false, `error_message()` is "not supported on this platform")
     pub fn install_update(&self) -> bool {
         unsafe { ffi::dazzle_updater_install_update() }
+    }
+
+    /// Open the store or TestFlight page for the update found by the last check.
+    ///
+    /// Requires `is_update_available()` to be true and `update_action()` to be `"open-store"`.
+    /// Resolves the target with host configuration (`set_store_app_id()` / `set_store_url()`) taking
+    /// precedence over the release index, tries the native store app URI first, and falls
+    /// back to the official HTTPS page when the native store cannot be opened. Never
+    /// downloads or installs a package, never executes arbitrary URIs, and does not mark the
+    /// update as installed.
+    ///
+    /// Returns true if the store page or its official HTTPS fallback was opened; false
+    ///   otherwise, in which case `error_code()` and `error_message()` say why.
+    ///
+    /// Platform availability:
+    /// macOS: ✅
+    /// Windows: ✅
+    /// Linux: ✅ (opens the official HTTPS page via xdg-open)
+    /// iOS: ❌ (returns false, `error_message()` is "not supported on this platform")
+    /// Android: ❌ (returns false, `error_message()` is "not supported on this platform")
+    /// OHOS: ❌ (returns false, `error_message()` is "not supported on this platform")
+    pub fn open_update_store(&self) -> bool {
+        unsafe { ffi::dazzle_updater_open_update_store() }
     }
 }

@@ -83,7 +83,7 @@ std::string Describe(DWORD code) {
 class WindowsHttpImpl final : public HttpClient::Impl {
  public:
   HttpResult Get(const std::string& url, const std::string& destination_path,
-                 const HttpProgress& progress) override {
+                 const HttpProgress& progress, const HttpRequestOptions& options) override {
     HttpResult result;
     auto network_failure = [&result](const std::string& what) {
       result.error = what + ": " + Describe(GetLastError());
@@ -124,6 +124,13 @@ class WindowsHttpImpl final : public HttpClient::Impl {
                                       WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
     if (!request) {
       return network_failure("cannot start an HTTP request");
+    }
+    for (const HttpHeader& header : options.headers) {
+      const std::wstring line = Widen(header.name + ": " + header.value + "\r\n");
+      if (!WinHttpAddRequestHeaders(request.get(), line.c_str(), static_cast<DWORD>(line.size()),
+                                    WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)) {
+        return network_failure("cannot set HTTP request headers");
+      }
     }
     if (!WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||

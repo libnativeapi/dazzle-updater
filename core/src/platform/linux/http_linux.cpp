@@ -82,7 +82,7 @@ void EnsureCurlInitialized() {
 class LinuxHttpImpl final : public HttpClient::Impl {
  public:
   HttpResult Get(const std::string& url, const std::string& destination_path,
-                 const HttpProgress& progress) override {
+                 const HttpProgress& progress, const HttpRequestOptions& options) override {
     HttpResult result;
     EnsureCurlInitialized();
 
@@ -130,9 +130,31 @@ class LinuxHttpImpl final : public HttpClient::Impl {
     // way the other platforms report it.
     curl_easy_setopt(curl, CURLOPT_FAILONERROR, 0L);
 
+    struct curl_slist* header_list = nullptr;
+    for (const HttpHeader& header : options.headers) {
+      const std::string line = header.name + ": " + header.value;
+      struct curl_slist* next = curl_slist_append(header_list, line.c_str());
+      if (next == nullptr) {
+        curl_slist_free_all(header_list);
+        curl_easy_cleanup(curl);
+        if (state.file != nullptr) {
+          std::fclose(state.file);
+          std::remove(destination_path.c_str());
+        }
+        result.error = "cannot allocate HTTP request headers";
+        result.error_code = "network";
+        return result;
+      }
+      header_list = next;
+    }
+    if (header_list != nullptr) {
+      curl_easy_setopt(curl, CURLOPT_HTTPHEADER, header_list);
+    }
+
     const CURLcode code = curl_easy_perform(curl);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    curl_slist_free_all(header_list);
     curl_easy_cleanup(curl);
 
     if (state.file != nullptr) {

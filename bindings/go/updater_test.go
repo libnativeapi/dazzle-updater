@@ -124,6 +124,11 @@ func TestSignedDownload(t *testing.T) {
 	t.Cleanup(func() {
 		// Starting a new check clears the last result and download state.
 		s.SetURL("")
+		s.SetAcceptLanguage("")
+		u.SetChannel("")
+		u.SetDistribution("")
+		u.SetStoreAppID("")
+		u.SetStoreURL("")
 		u.CheckForUpdates()
 		u.SetPublicKey("")
 		u.SetCurrentVersion("")
@@ -156,6 +161,136 @@ func TestSignedDownload(t *testing.T) {
 	u.SetCurrentVersion("2.0.0")
 	if !u.CheckForUpdates() || u.IsUpdateAvailable() || u.UpdateVersion() != "" || u.UpdateSize() != 0 {
 		t.Fatal("up-to-date check did not clear release metadata")
+	}
+}
+
+func TestAcceptLanguageChannelDistributionAndStore(t *testing.T) {
+	platform := map[string]string{"darwin": "macos", "linux": "linux", "windows": "windows"}[runtime.GOOS]
+	if platform == "" {
+		t.Skip("no desktop HTTP implementation on this platform")
+	}
+	payload := []byte("signed payload for accept-language isolation test")
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, payload))
+	assetPath := "/go-lang-" + base64.RawURLEncoding.EncodeToString(publicKey) + ".zip"
+
+	var lastIndexAccept []string
+	var lastAssetAccept []string
+	var lastQueryChannel, lastQueryDistribution string
+
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	mux.HandleFunc(assetPath, func(w http.ResponseWriter, r *http.Request) {
+		lastAssetAccept = append([]string(nil), r.Header.Values("Accept-Language")...)
+		_, _ = w.Write(payload)
+	})
+	mux.HandleFunc("/releases/index.json", func(w http.ResponseWriter, r *http.Request) {
+		lastIndexAccept = append([]string(nil), r.Header.Values("Accept-Language")...)
+		lastQueryChannel = r.URL.Query().Get("channel")
+		lastQueryDistribution = r.URL.Query().Get("distribution")
+		lang := r.Header.Get("Accept-Language")
+		notes := "Default notes"
+		notesURL := server.URL + "/notes/default"
+		if lang == "zh-Hans" {
+			notes = "简体中文更新说明"
+			notesURL = server.URL + "/notes/zh-Hans"
+		} else if lang == "en-US" {
+			notes = "English release notes"
+			notesURL = server.URL + "/notes/en-US"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		var release map[string]any
+		if lastQueryDistribution == "standalone" {
+			release = map[string]any{
+				"version": "2.0.0", "channel": lastQueryChannel, "distribution": "standalone",
+				"releaseNotes": notes, "releaseNotesUrl": notesURL,
+				"assets": []any{map[string]any{
+					"platform": platform, "arch": "universal", "format": "zip",
+					"url": server.URL + assetPath, "size": len(payload), "signature": signature,
+				}},
+			}
+		} else {
+			release = map[string]any{
+				"version": "1.1.0", "channel": lastQueryChannel, "distribution": lastQueryDistribution,
+				"storeAppId": "AbCdEf12", "releaseNotes": notes, "releaseNotesUrl": notesURL,
+				"assets": []any{},
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"schema": 1, "releases": []any{release}})
+	})
+
+	u := dazzleupdater.UpdaterInstance()
+	s := dazzleupdater.ReleaseIndexSourceInstance()
+	t.Cleanup(func() {
+		s.SetURL("")
+		s.SetAcceptLanguage("")
+		u.SetChannel("")
+		u.SetDistribution("")
+		u.SetStoreAppID("")
+		u.SetStoreURL("")
+		u.SetPublicKey("")
+		u.SetCurrentVersion("")
+		u.CheckForUpdates()
+	})
+
+	u.SetSource("")
+	u.SetCurrentVersion("1.0.0")
+	u.SetPublicKey(base64.StdEncoding.EncodeToString(publicKey))
+	s.SetURL(server.URL + "/releases/index.json")
+
+	// Runtime switch zh-Hans -> en-US on the same URL, plus download header isolation.
+	s.SetAcceptLanguage("zh-Hans")
+	if !u.CheckForUpdates() {
+		if u.ErrorCode() == "unsupported-platform" {
+			t.Skip("native core has no HTTP implementation")
+		}
+		t.Fatalf("zh-Hans check: %s: %s", u.ErrorCode(), u.ErrorMessage())
+	}
+	if len(lastIndexAccept) != 1 || lastIndexAccept[0] != "zh-Hans" {
+		t.Fatalf("unexpected Accept-Language headers: %v", lastIndexAccept)
+	}
+	if u.UpdateReleaseNotes() != "简体中文更新说明" || u.UpdateReleaseNotesURL() != server.URL+"/notes/zh-Hans" {
+		t.Fatalf("unexpected zh-Hans notes: %q %q", u.UpdateReleaseNotes(), u.UpdateReleaseNotesURL())
+	}
+	if !u.DownloadUpdate() {
+		t.Fatalf("download: %s: %s", u.ErrorCode(), u.ErrorMessage())
+	}
+	for _, h := range lastAssetAccept {
+		if h == "zh-Hans" {
+			t.Fatalf("installer download inherited Accept-Language: %v", lastAssetAccept)
+		}
+	}
+
+	// Switch to en-US immediately on the same URL without caching zh-Hans content.
+	s.SetAcceptLanguage("en-US")
+	if !u.CheckForUpdates() {
+		t.Fatalf("en-US check: %s: %s", u.ErrorCode(), u.ErrorMessage())
+	}
+	if u.UpdateReleaseNotes() != "English release notes" || u.UpdateReleaseNotesURL() != server.URL+"/notes/en-US" {
+		t.Fatalf("unexpected en-US notes: %q %q", u.UpdateReleaseNotes(), u.UpdateReleaseNotesURL())
+	}
+
+	// beta + testflight with assets: [] -> open-store action and no self-update.
+	u.SetChannel("beta")
+	u.SetDistribution("testflight")
+	if !u.CheckForUpdates() {
+		t.Fatalf("testflight check: %s: %s", u.ErrorCode(), u.ErrorMessage())
+	}
+	if lastQueryChannel != "beta" || lastQueryDistribution != "testflight" {
+		t.Fatalf("unexpected query params: channel=%q distribution=%q", lastQueryChannel, lastQueryDistribution)
+	}
+	if !u.IsUpdateAvailable() || u.UpdateAction() != "open-store" ||
+		u.UpdateChannel() != "beta" || u.UpdateDistribution() != "testflight" ||
+		u.UpdateStoreURL() != "https://testflight.apple.com/join/AbCdEf12" {
+		t.Fatalf("unexpected store update metadata: action=%q channel=%q dist=%q url=%q",
+			u.UpdateAction(), u.UpdateChannel(), u.UpdateDistribution(), u.UpdateStoreURL())
+	}
+	if u.DownloadUpdate() || u.ErrorCode() != "no-update" {
+		t.Fatalf("store update must not download: %s", u.ErrorCode())
 	}
 }
 

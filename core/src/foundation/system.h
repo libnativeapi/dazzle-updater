@@ -58,4 +58,9 @@ bool InstallDownloadedUpdate(const std::string& downloaded_path, const std::stri
                              const std::string& installer_arguments, std::string* error,
                              std::string* error_code);
 
+/// Opens a validated store or official HTTPS URL in the platform's store app or default
+/// browser. On false, fills `error` and `error_code` ("store-open" or
+/// "unsupported-platform").
+bool OpenExternalUrl(const std::string& url, std::string* error, std::string* error_code);
+
 }  // namespace dazzle_updater

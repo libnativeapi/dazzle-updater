@@ -114,6 +114,108 @@ public sealed class Updater
     }
 
     /// <summary>
+    /// Get the release channel to check.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the channel set with <c>Channel</c>, or <c>"stable"</c> if none has been set.
+    /// </para>
+    /// <para>
+    /// Set the release channel to check.
+    /// </para>
+    /// <para>
+    /// Supported channels are <c>"stable"</c> (default), <c>"beta"</c>, and <c>"dev"</c>. Checks never fall
+    /// back across channels or downgrade an already-installed higher version.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? Channel
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_channel());
+        set => NativeMethods.dazzle_updater_set_channel(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
+    /// Get the distribution channel of the running build.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the distribution set with <c>Distribution</c>, or <c>"standalone"</c> if none has
+    ///   been set.
+    /// </para>
+    /// <para>
+    /// Set the distribution channel of the running build.
+    /// </para>
+    /// <para>
+    /// Supported distributions are <c>"standalone"</c> (default), <c>"appstore"</c>, <c>"msstore"</c>, and
+    /// <c>"testflight"</c>. Independent of OS, architecture, and release channel. Store
+    /// distributions never download or install standalone packages; they direct the user to
+    /// the store via <c>OpenUpdateStore()</c>.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? Distribution
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_distribution());
+        set => NativeMethods.dazzle_updater_set_distribution(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
+    /// Get the configured store application identifier.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the identifier set with <c>StoreAppId</c>, or <c>""</c> if none has been set.
+    /// </para>
+    /// <para>
+    /// Set the store application identifier for store distributions.
+    /// </para>
+    /// <para>
+    /// Takes precedence over <c>StoreUrl</c> and over any store target in the release index.
+    /// Examples: <c>"6448123456"</c> (App Store numeric ID), <c>"9NBLGGH4NNS1"</c> (Microsoft Store
+    /// product ID), or <c>"AbCdEf12"</c> (TestFlight public beta code).
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? StoreAppId
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_store_app_id());
+        set => NativeMethods.dazzle_updater_set_store_app_id(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
+    /// Get the configured store URL.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the URL set with <c>StoreUrl</c>, or <c>""</c> if none has been set.
+    /// </para>
+    /// <para>
+    /// Set a trusted store product or testing URL for store distributions.
+    /// </para>
+    /// <para>
+    /// Used when <c>StoreAppId</c> is empty; takes precedence over any store target in the
+    /// release index. Must use an official store scheme or HTTPS host matching
+    /// <c>Distribution</c> (for example <c>https://apps.apple.com/...</c>,
+    /// <c>https://apps.microsoft.com/...</c>, or <c>https://testflight.apple.com/...</c>).
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? StoreUrl
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_store_url());
+        set => NativeMethods.dazzle_updater_set_store_url(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
     /// Whether the last check found an update.
     /// </summary>
     /// <remarks>
@@ -203,13 +305,89 @@ public sealed class Updater
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Returns the installer size in bytes, as announced by the source; 0 if it is unknown
-    ///   or <c>IsUpdateAvailable</c> is false.
+    /// Returns the installer size in bytes, as announced by the source; 0 if it is unknown,
+    ///   for store updates, or when <c>IsUpdateAvailable</c> is false.
     /// </para>
     /// </remarks>
     public long UpdateSize
     {
         get => NativeMethods.dazzle_updater_get_update_size();
+    }
+
+    /// <summary>
+    /// The release channel of the update found by the last check.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns <c>"stable"</c>, <c>"beta"</c> or <c>"dev"</c>; <c>""</c> if <c>IsUpdateAvailable</c> is false.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? UpdateChannel
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_update_channel());
+    }
+
+    /// <summary>
+    /// The distribution of the update found by the last check.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns <c>"standalone"</c>, <c>"appstore"</c>, <c>"msstore"</c> or <c>"testflight"</c>; <c>""</c> if
+    ///   <c>IsUpdateAvailable</c> is false.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? UpdateDistribution
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_update_distribution());
+    }
+
+    /// <summary>
+    /// The action required to apply the update found by the last check.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>"install"</c> means a signed standalone installer is available through <c>DownloadUpdate()</c>
+    /// and <c>InstallUpdate()</c>. <c>"open-store"</c> means the update is delivered through an app store
+    /// or TestFlight and should be opened through <c>OpenUpdateStore()</c>.
+    /// </para>
+    /// <para>
+    /// Returns <c>"install"</c>, <c>"open-store"</c>, or <c>""</c> if <c>IsUpdateAvailable</c> is false.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? UpdateAction
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_update_action());
+    }
+
+    /// <summary>
+    /// The resolved official store URL for a store update.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Resolved with host configuration (<c>StoreAppId</c> / <c>StoreUrl</c>) taking precedence
+    /// over the release index, and validated against the official store domains for
+    /// <c>UpdateDistribution</c>.
+    /// </para>
+    /// <para>
+    /// Returns the validated store URL, or <c>""</c> for standalone updates, when no valid store
+    ///   target is configured, or when <c>IsUpdateAvailable</c> is false.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? UpdateStoreUrl
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_update_store_url());
     }
 
     /// <summary>
@@ -275,9 +453,10 @@ public sealed class Updater
     /// action is in progress), "unsupported-platform", "no-update" (the action was called
     /// before the state it needs), "unknown-source" (<c>Source</c> named a source that is not
     /// registered), "invalid-version" (the current version does not follow the version
-    /// syntax), "network", "invalid-index", "signature", "cancelled", "permission",
-    /// "app-location" or "installer". New codes may be added; existing codes keep their
-    /// meaning.
+    /// syntax), "invalid-channel", "invalid-distribution", "network", "invalid-index",
+    /// "signature", "cancelled", "permission", "app-location", "installer",
+    /// "invalid-store-target" or "store-open". New codes may be added; existing codes keep
+    /// their meaning.
     /// </para>
     /// <para>
     /// Returns the error code; "" when the last action succeeded.
@@ -374,4 +553,30 @@ public sealed class Updater
     /// <returns>true if the installer was started; false if it was not and the application should keep running, in which case GetErrorMessage() says why.</returns>
     public bool InstallUpdate() =>
         NativeMethods.dazzle_updater_install_update();
+
+    /// <summary>
+    /// Open the store or TestFlight page for the update found by the last check.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Requires <c>IsUpdateAvailable</c> to be true and <c>UpdateAction</c> to be <c>"open-store"</c>.
+    /// Resolves the target with host configuration (<c>StoreAppId</c> / <c>StoreUrl</c>) taking
+    /// precedence over the release index, tries the native store app URI first, and falls
+    /// back to the official HTTPS page when the native store cannot be opened. Never
+    /// downloads or installs a package, never executes arbitrary URIs, and does not mark the
+    /// update as installed.
+    /// </para>
+    /// <para>
+    /// Platform availability:
+    /// macOS: ✅
+    /// Windows: ✅
+    /// Linux: ✅ (opens the official HTTPS page via xdg-open)
+    /// iOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
+    /// Android: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
+    /// OHOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
+    /// </para>
+    /// </remarks>
+    /// <returns>true if the store page or its official HTTPS fallback was opened; false otherwise, in which case GetErrorCode() and GetErrorMessage() say why.</returns>
+    public bool OpenUpdateStore() =>
+        NativeMethods.dazzle_updater_open_update_store();
 }

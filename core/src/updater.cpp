@@ -3,6 +3,7 @@
 #include "ed25519.h"
 #include "foundation/http.h"
 #include "foundation/system.h"
+#include "store_target.h"
 #include "update_source.h"
 
 #include <cstdio>
@@ -72,12 +73,18 @@ void Updater::ClearResultLocked() {
   update_available_ = false;
   update_version_.clear();
   update_display_version_.clear();
+  update_channel_.clear();
+  update_distribution_.clear();
+  update_action_.clear();
+  update_platform_.clear();
   update_release_notes_.clear();
   update_release_notes_url_.clear();
   update_download_url_.clear();
   update_signature_.clear();
   update_format_.clear();
   update_installer_arguments_.clear();
+  update_store_app_id_.clear();
+  update_store_url_.clear();
   update_size_ = 0;
   update_downloaded_ = false;
   downloaded_path_.clear();
@@ -124,6 +131,46 @@ std::string Updater::GetPublicKey() const {
   return public_key_;
 }
 
+void Updater::SetChannel(const std::string& channel) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  channel_ = channel.empty() ? std::string() : ToLowerAscii(channel);
+}
+
+std::string Updater::GetChannel() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return NormalizeChannel(channel_);
+}
+
+void Updater::SetDistribution(const std::string& distribution) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  distribution_ = distribution.empty() ? std::string() : ToLowerAscii(distribution);
+}
+
+std::string Updater::GetDistribution() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return NormalizeDistribution(distribution_);
+}
+
+void Updater::SetStoreAppId(const std::string& app_id) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  store_app_id_ = app_id;
+}
+
+std::string Updater::GetStoreAppId() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return store_app_id_;
+}
+
+void Updater::SetStoreUrl(const std::string& url) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  store_url_ = url;
+}
+
+std::string Updater::GetStoreUrl() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return store_url_;
+}
+
 bool Updater::CheckForUpdates() {
   UpdateSource* source = nullptr;
   UpdateQuery query;
@@ -140,6 +187,18 @@ bool Updater::CheckForUpdates() {
       return false;
     }
     ClearResultLocked();
+    const std::string channel = NormalizeChannel(channel_);
+    if (!IsValidChannel(channel)) {
+      error_message_ = "the channel \"" + channel_ + "\" is not supported";
+      error_code_ = "invalid-channel";
+      return false;
+    }
+    const std::string distribution = NormalizeDistribution(distribution_);
+    if (!IsValidDistribution(distribution)) {
+      error_message_ = "the distribution \"" + distribution_ + "\" is not supported";
+      error_code_ = "invalid-distribution";
+      return false;
+    }
     const std::string name = source_.empty() ? std::string(kDefaultSource) : source_;
     source = FindUpdateSource(name);
     if (source == nullptr) {
@@ -156,6 +215,8 @@ bool Updater::CheckForUpdates() {
       query.platform = SystemName();
       query.arch = SystemArch();
       query.system_version = SystemVersion();
+      query.channel = channel;
+      query.distribution = distribution;
     } catch (...) {
       error_message_ = "the platform could not report the machine's version";
       error_code_ = "unsupported-platform";
@@ -189,17 +250,34 @@ bool Updater::CheckForUpdates() {
     return false;
   }
   if (found) {
+    const bool is_store = IsStoreDistribution(query.distribution);
+    if (!is_store &&
+        (release.download_url.empty() || release.signature.empty() || release.format.empty())) {
+      error_message_ = "the standalone update is missing a signed installer";
+      error_code_ = "invalid-index";
+      return false;
+    }
     update_available_ = true;
     update_version_ = release.version;
     update_display_version_ =
         release.display_version.empty() ? release.version : release.display_version;
+    update_channel_ = query.channel;
+    update_distribution_ = query.distribution;
+    update_action_ = is_store ? "open-store" : "install";
+    update_platform_ = query.platform;
     update_release_notes_ = release.release_notes;
     update_release_notes_url_ = release.release_notes_url;
-    update_download_url_ = release.download_url;
-    update_signature_ = release.signature;
-    update_format_ = release.format;
-    update_installer_arguments_ = release.installer_arguments;
-    update_size_ = release.size;
+    if (is_store) {
+      // Store distributions never carry standalone package metadata or trigger self-update.
+      update_store_app_id_ = release.store_app_id;
+      update_store_url_ = release.store_url;
+    } else {
+      update_download_url_ = release.download_url;
+      update_signature_ = release.signature;
+      update_format_ = release.format;
+      update_installer_arguments_ = release.installer_arguments;
+      update_size_ = release.size;
+    }
   }
   return true;
 }
@@ -234,6 +312,32 @@ int64_t Updater::GetUpdateSize() const {
   return update_available_ ? update_size_ : 0;
 }
 
+std::string Updater::GetUpdateChannel() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return update_available_ ? update_channel_ : std::string();
+}
+
+std::string Updater::GetUpdateDistribution() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return update_available_ ? update_distribution_ : std::string();
+}
+
+std::string Updater::GetUpdateAction() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return update_available_ ? update_action_ : std::string();
+}
+
+std::string Updater::GetUpdateStoreUrl() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!update_available_ || update_action_ != "open-store") {
+    return "";
+  }
+  const StoreTarget target = ResolveStoreTarget(update_distribution_, update_platform_,
+                                                store_app_id_, store_url_, update_store_app_id_,
+                                                update_store_url_);
+  return target.valid ? target.display_url : std::string();
+}
+
 bool Updater::DownloadUpdate() {
   std::string url;
   std::string signature;
@@ -247,6 +351,11 @@ bool Updater::DownloadUpdate() {
     }
     if (!update_available_) {
       error_message_ = "there is no update to download";
+      error_code_ = "no-update";
+      return false;
+    }
+    if (update_action_ != "install") {
+      error_message_ = "store updates cannot be downloaded; use OpenUpdateStore()";
       error_code_ = "no-update";
       return false;
     }
@@ -406,6 +515,79 @@ bool Updater::InstallUpdate() {
   if (!installed) {
     error_message_ = error.empty() ? "the installer could not be started" : error;
     error_code_ = error_code.empty() ? "installer" : error_code;
+    return false;
+  }
+  return true;
+}
+
+bool Updater::OpenUpdateStore() {
+  std::string distribution;
+  std::string platform;
+  std::string host_app_id;
+  std::string host_url;
+  std::string release_app_id;
+  std::string release_url;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (action_running_) {
+      error_message_ = kBusy;
+      error_code_ = "busy";
+      return false;
+    }
+    if (!update_available_ || update_action_ != "open-store") {
+      error_message_ = "there is no store update to open";
+      error_code_ = "no-update";
+      return false;
+    }
+    error_message_.clear();
+    error_code_.clear();
+    distribution = update_distribution_;
+    platform = update_platform_.empty() ? SystemName() : update_platform_;
+    host_app_id = store_app_id_;
+    host_url = store_url_;
+    release_app_id = update_store_app_id_;
+    release_url = update_store_url_;
+    action_running_ = true;
+  }
+  ActionScope scope(mutex_, action_running_);
+
+  const StoreTarget target = ResolveStoreTarget(distribution, platform, host_app_id, host_url,
+                                                release_app_id, release_url);
+  if (!target.valid) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_message_ = target.error.empty() ? "invalid store target" : target.error;
+    error_code_ = "invalid-store-target";
+    return false;
+  }
+
+  std::string error;
+  std::string error_code;
+  bool opened = false;
+  if (!target.native_url.empty()) {
+    try {
+      opened = OpenStoreTargetUrl(target.native_url, &error, &error_code);
+    } catch (...) {
+      opened = false;
+      error = "failed to open store url";
+      error_code = "store-open";
+    }
+  }
+  if (!opened && !target.fallback_url.empty() && target.fallback_url != target.native_url) {
+    error.clear();
+    error_code.clear();
+    try {
+      opened = OpenStoreTargetUrl(target.fallback_url, &error, &error_code);
+    } catch (...) {
+      opened = false;
+      error = "failed to open store url";
+      error_code = "store-open";
+    }
+  }
+
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!opened) {
+    error_message_ = error.empty() ? "could not open the store page" : error;
+    error_code_ = error_code.empty() ? "store-open" : error_code;
     return false;
   }
   return true;

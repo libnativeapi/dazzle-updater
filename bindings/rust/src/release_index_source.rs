@@ -42,4 +42,30 @@ impl ReleaseIndexSource {
         let url = to_c_string(url);
         unsafe { ffi::dazzle_release_index_source_set_url(url.as_ptr()) }
     }
+
+    /// Get the `Accept-Language` header value configured for index requests.
+    ///
+    /// Returns the configured language tag, or `""` when using the platform HTTP default.
+    ///
+    /// An empty string comes back as `None`.
+    pub fn accept_language(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_release_index_source_get_accept_language()) }
+    }
+
+    /// Set the `Accept-Language` header sent when fetching the release index.
+    ///
+    /// Lets a localized release-index endpoint return `releaseNotes` and `releaseNotesUrl`
+    /// in the application's language rather than the operating system's locale. The setting
+    /// applies only to release-index requests; installer downloads never inherit it.
+    ///
+    /// Pass a language tag such as `"zh-Hans"`, `"zh-Hant"` or `"en-US"`. Passing `""` clears
+    /// the override and restores the platform HTTP stack's default behavior. Values containing
+    /// line breaks, control characters, or non-ASCII bytes are rejected and leave the current
+    /// value unchanged.
+    ///
+    /// - `accept_language`: The `Accept-Language` value, or `""` to restore the default.
+    pub fn set_accept_language(&self, accept_language: &str) {
+        let accept_language = to_c_string(accept_language);
+        unsafe { ffi::dazzle_release_index_source_set_accept_language(accept_language.as_ptr()) }
+    }
 }

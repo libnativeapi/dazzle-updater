@@ -21,6 +21,8 @@ class UpdaterPort {
   virtual bool IsUpdateAvailable() const = 0;
   virtual std::string GetUpdateVersion() const = 0;
   virtual std::string GetUpdateDisplayVersion() const = 0;
+  virtual std::string GetUpdateDistribution() const = 0;
+  virtual std::string GetUpdateAction() const = 0;
   virtual std::string GetUpdateReleaseNotes() const = 0;
   virtual std::string GetUpdateReleaseNotesUrl() const = 0;
   virtual int64_t GetUpdateSize() const = 0;
@@ -31,7 +33,9 @@ class UpdaterPort {
   virtual bool IsUpdateDownloaded() const = 0;
 
   virtual bool InstallUpdate() = 0;
+  virtual bool OpenUpdateStore() = 0;
 
+  virtual std::string GetDistribution() const = 0;
   virtual std::string GetErrorCode() const = 0;
   virtual std::string GetErrorMessage() const = 0;
   virtual std::string GetCurrentVersion() const = 0;

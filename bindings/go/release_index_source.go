@@ -44,3 +44,30 @@ func (*ReleaseIndexSource) SetURL(url string) {
 	defer freeCString(cArg0)
 	C.dazzle_release_index_source_set_url(cArg0)
 }
+
+// AcceptLanguage: Get the `Accept-Language` header value configured for index requests.
+//
+// Returns the configured language tag, or `""` when using the platform HTTP default.
+//
+// An empty string comes back as `""`.
+func (*ReleaseIndexSource) AcceptLanguage() string {
+	return takeCString(C.dazzle_release_index_source_get_accept_language())
+}
+
+// SetAcceptLanguage: Set the `Accept-Language` header sent when fetching the release index.
+//
+// Lets a localized release-index endpoint return `releaseNotes` and `releaseNotesUrl`
+// in the application's language rather than the operating system's locale. The setting
+// applies only to release-index requests; installer downloads never inherit it.
+//
+// Pass a language tag such as `"zh-Hans"`, `"zh-Hant"` or `"en-US"`. Passing `""` clears
+// the override and restores the platform HTTP stack's default behavior. Values containing
+// line breaks, control characters, or non-ASCII bytes are rejected and leave the current
+// value unchanged.
+//
+// - `accept_language`: The `Accept-Language` value, or `""` to restore the default.
+func (*ReleaseIndexSource) SetAcceptLanguage(acceptLanguage string) {
+	cArg0 := toCString(acceptLanguage)
+	defer freeCString(cArg0)
+	C.dazzle_release_index_source_set_accept_language(cArg0)
+}

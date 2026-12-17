@@ -20,13 +20,18 @@ namespace dazzle_updater {
 struct Release {
   std::string version;              ///< The version used for comparison, e.g. "1.4.0".
   std::string display_version;      ///< Shown to the user; falls back to `version`.
+  std::string channel;              ///< "stable", "beta" or "dev".
+  std::string distribution;         ///< "standalone", "appstore", "msstore" or "testflight".
+  std::string action;               ///< "install" or "open-store".
   std::string release_notes;        ///< Markdown.
   std::string release_notes_url;    ///< Web address of the full release notes.
-  std::string download_url;         ///< The installer to download.
-  int64_t size = 0;                 ///< Installer size in bytes; 0 when unknown.
-  std::string signature;            ///< Ed25519 over the installer bytes, Base64.
-  std::string format;               ///< "zip" (macOS), "exe" or "msi" (Windows).
+  std::string download_url;         ///< The installer to download (empty for store updates).
+  int64_t size = 0;                 ///< Installer size in bytes; 0 when unknown or store update.
+  std::string signature;            ///< Ed25519 over the installer bytes, Base64 (empty for store).
+  std::string format;               ///< "zip" (macOS/Linux), "exe" or "msi" (Windows).
   std::string installer_arguments;  ///< Command line for an exe or msi installer.
+  std::string store_app_id;         ///< Store app ID offered by the source, if any.
+  std::string store_url;            ///< Store product/testing URL offered by the source, if any.
 };
 
 /**
@@ -36,10 +41,12 @@ struct Release {
  * asks the platform itself.
  */
 struct UpdateQuery {
-  std::string current_version;  ///< The running application's version.
-  std::string platform;         ///< "macos", "windows", "linux", "ios", "android" or "ohos".
-  std::string arch;             ///< "x64", "arm64" or "x86".
-  std::string system_version;   ///< e.g. "14.5" on macOS, "10.0.22631" on Windows.
+  std::string current_version;              ///< The running application's version.
+  std::string platform;                     ///< "macos", "windows", "linux", "ios", "android" or "ohos".
+  std::string arch;                         ///< "x64", "arm64" or "x86".
+  std::string system_version;               ///< e.g. "14.5" on macOS, "10.0.22631" on Windows.
+  std::string channel = "stable";           ///< "stable", "beta" or "dev".
+  std::string distribution = "standalone";  ///< "standalone", "appstore", "msstore" or "testflight".
 };
 
 /**

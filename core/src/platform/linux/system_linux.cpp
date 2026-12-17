@@ -383,4 +383,38 @@ bool InstallDownloadedUpdate(const std::string& downloaded_path, const std::stri
   return true;
 }
 
+bool OpenExternalUrl(const std::string& url, std::string* error, std::string* error_code) {
+  const pid_t child = fork();
+  if (child < 0) {
+    if (error != nullptr) {
+      *error = "cannot start xdg-open to open store url";
+    }
+    if (error_code != nullptr) {
+      *error_code = "store-open";
+    }
+    return false;
+  }
+  if (child == 0) {
+    const int devnull = open("/dev/null", O_RDWR);
+    if (devnull >= 0) {
+      dup2(devnull, STDOUT_FILENO);
+      dup2(devnull, STDERR_FILENO);
+      close(devnull);
+    }
+    execlp("xdg-open", "xdg-open", url.c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  int status = 0;
+  if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    if (error != nullptr) {
+      *error = "cannot open store url with xdg-open";
+    }
+    if (error_code != nullptr) {
+      *error_code = "store-open";
+    }
+    return false;
+  }
+  return true;
+}
+
 }  // namespace dazzle_updater

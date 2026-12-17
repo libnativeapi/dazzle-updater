@@ -21,6 +21,19 @@ void dazzle_release_index_source_set_url(const char* url);
 DAZZLE_EXPORT
 char* dazzle_release_index_source_get_url(void);
 
+/// Set the `Accept-Language` header sent when fetching the release index.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_release_index_source_set_accept_language(const char* accept_language);
+
+/// Get the `Accept-Language` header value configured for index requests.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_release_index_source_get_accept_language(void);
+
 #ifdef __cplusplus
 }
 #endif

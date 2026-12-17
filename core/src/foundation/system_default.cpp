@@ -59,4 +59,14 @@ bool InstallDownloadedUpdate(const std::string&, const std::string&, const std::
   return false;
 }
 
+bool OpenExternalUrl(const std::string&, std::string* error, std::string* error_code) {
+  if (error != nullptr) {
+    *error = kUnsupported;
+  }
+  if (error_code != nullptr) {
+    *error_code = "unsupported-platform";
+  }
+  return false;
+}
+
 }  // namespace dazzle_updater

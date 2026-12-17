@@ -47,11 +47,48 @@ fn configuration_round_trips_and_the_actions_keep_their_order() {
         Some("11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")
     );
 
+    // Channel, distribution, store target, and Accept-Language round-trip and reset.
+    updater.set_channel("");
+    assert_eq!(updater.channel().as_deref(), Some("stable"));
+    updater.set_channel("beta");
+    assert_eq!(updater.channel().as_deref(), Some("beta"));
+    updater.set_channel("");
+    assert_eq!(updater.channel().as_deref(), Some("stable"));
+
+    updater.set_distribution("");
+    assert_eq!(updater.distribution().as_deref(), Some("standalone"));
+    updater.set_distribution("testflight");
+    assert_eq!(updater.distribution().as_deref(), Some("testflight"));
+    updater.set_distribution("");
+    assert_eq!(updater.distribution().as_deref(), Some("standalone"));
+
+    updater.set_store_app_id("6448123456");
+    assert_eq!(updater.store_app_id().as_deref(), Some("6448123456"));
+    updater.set_store_app_id("");
+    assert_eq!(updater.store_app_id(), None);
+
+    updater.set_store_url("https://apps.apple.com/app/id6448123456");
+    assert_eq!(
+        updater.store_url().as_deref(),
+        Some("https://apps.apple.com/app/id6448123456")
+    );
+    updater.set_store_url("");
+    assert_eq!(updater.store_url(), None);
+
+    source.set_accept_language("zh-Hans");
+    assert_eq!(source.accept_language().as_deref(), Some("zh-Hans"));
+    source.set_accept_language("en-US\r\nBad: 1");
+    assert_eq!(source.accept_language().as_deref(), Some("zh-Hans"));
+    source.set_accept_language("");
+    assert_eq!(source.accept_language(), None);
+
     // Nothing was checked yet, so the actions that need a result refuse to run.
     assert!(!updater.is_update_available());
     assert!(!updater.download_update());
     assert_eq!(updater.error_code().as_deref(), Some("no-update"));
     assert!(!updater.install_update());
+    assert_eq!(updater.error_code().as_deref(), Some("no-update"));
+    assert!(!updater.open_update_store());
     assert_eq!(updater.error_code().as_deref(), Some("no-update"));
 
     // A source that is not registered fails the check.

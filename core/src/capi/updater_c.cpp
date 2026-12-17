@@ -59,6 +59,74 @@ char* dazzle_updater_get_public_key(void) {
   }
 }
 
+void dazzle_updater_set_channel(const char* channel) {
+  try {
+    dazzle_updater::Updater::GetInstance().SetChannel(std::string(channel ? channel : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_set_channel");
+  }
+}
+
+char* dazzle_updater_get_channel(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetChannel());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_channel");
+    return nullptr;
+  }
+}
+
+void dazzle_updater_set_distribution(const char* distribution) {
+  try {
+    dazzle_updater::Updater::GetInstance().SetDistribution(std::string(distribution ? distribution : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_set_distribution");
+  }
+}
+
+char* dazzle_updater_get_distribution(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetDistribution());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_distribution");
+    return nullptr;
+  }
+}
+
+void dazzle_updater_set_store_app_id(const char* app_id) {
+  try {
+    dazzle_updater::Updater::GetInstance().SetStoreAppId(std::string(app_id ? app_id : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_set_store_app_id");
+  }
+}
+
+char* dazzle_updater_get_store_app_id(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetStoreAppId());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_store_app_id");
+    return nullptr;
+  }
+}
+
+void dazzle_updater_set_store_url(const char* url) {
+  try {
+    dazzle_updater::Updater::GetInstance().SetStoreUrl(std::string(url ? url : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_set_store_url");
+  }
+}
+
+char* dazzle_updater_get_store_url(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetStoreUrl());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_store_url");
+    return nullptr;
+  }
+}
+
 bool dazzle_updater_check_for_updates(void) {
   try {
     return dazzle_updater::Updater::GetInstance().CheckForUpdates();
@@ -122,6 +190,42 @@ int64_t dazzle_updater_get_update_size(void) {
   }
 }
 
+char* dazzle_updater_get_update_channel(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetUpdateChannel());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_update_channel");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_update_distribution(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetUpdateDistribution());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_update_distribution");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_update_action(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetUpdateAction());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_update_action");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_update_store_url(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetUpdateStoreUrl());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_update_store_url");
+    return nullptr;
+  }
+}
+
 bool dazzle_updater_download_update(void) {
   try {
     return dazzle_updater::Updater::GetInstance().DownloadUpdate();
@@ -162,6 +266,15 @@ bool dazzle_updater_install_update(void) {
     return dazzle_updater::Updater::GetInstance().InstallUpdate();
   } catch (...) {
     fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_install_update");
+    return false;
+  }
+}
+
+bool dazzle_updater_open_update_store(void) {
+  try {
+    return dazzle_updater::Updater::GetInstance().OpenUpdateStore();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_open_update_store");
     return false;
   }
 }

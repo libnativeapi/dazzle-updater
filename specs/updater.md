@@ -69,7 +69,7 @@ Sparkle 兼容层以后作为 `AppcastSource` 模块加入，并可用 CMake 选
 
 ## 公共接口
 
-### ReleaseIndexSource（新模块，`src/release_index_source.h`）
+### ReleaseIndexSource（`src/release_index_source.h`）
 
 ```cpp
 class ReleaseIndexSource {
@@ -79,6 +79,12 @@ class ReleaseIndexSource {
   // release index 文件的地址，例如 "https://example.com/myapp/releases.json"；"" 清除。
   void SetUrl(const std::string& url);
   std::string GetUrl() const;
+
+  // 索引请求的 Accept-Language 头（如 "zh-Hans"、"zh-Hant"、"en-US"）；"" 恢复平台默认。
+  // 拒绝包含换行、控制字符或非 ASCII 的非法输入（保留原值）。仅作用于索引请求，安装包下载不继承。
+  // 若未来支持通用自定义请求头，显式设置的 Accept-Language 优先级高于通用同名请求头。
+  void SetAcceptLanguage(const std::string& accept_language);
+  std::string GetAcceptLanguage() const;
 };
 ```
 
@@ -106,9 +112,25 @@ std::string GetSource() const;
 void SetCurrentVersion(const std::string& version);
 std::string GetCurrentVersion() const;
 
-// 校验安装包签名的 Ed25519 公钥，Base64 编码（32 字节）。
+// 校验安装包签名的 Ed25519 公钥，Base64 编码（32 字节）。商店分发仅检查和打开商店时可不设置。
 void SetPublicKey(const std::string& public_key);
 std::string GetPublicKey() const;
+
+// 发布渠道："stable"（默认）、"beta"、"dev"；"" 恢复 "stable"。
+void SetChannel(const std::string& channel);
+std::string GetChannel() const;
+
+// 当前构建的分发平台："standalone"（默认）、"appstore"、"msstore"、"testflight"；"" 恢复 "standalone"。
+void SetDistribution(const std::string& distribution);
+std::string GetDistribution() const;
+
+// 宿主配置的商店应用 ID（优先级高于 SetStoreUrl() 与索引字段）；"" 清除。
+void SetStoreAppId(const std::string& app_id);
+std::string GetStoreAppId() const;
+
+// 宿主配置的可信商店链接（SetStoreAppId() 为空时生效，优先级高于索引字段）；"" 清除。
+void SetStoreUrl(const std::string& url);
+std::string GetStoreUrl() const;
 ```
 
 source 用字符串名选择，是因为 codegen 目前不支持枚举和对象参数；它是公共 API 里唯一的
@@ -130,9 +152,13 @@ bool IsUpdateAvailable() const;
 // 发现的更新的信息。IsUpdateAvailable() 为 false 时均返回 "" / 0。
 std::string GetUpdateVersion() const;
 std::string GetUpdateDisplayVersion() const;      // 缺省时同 GetUpdateVersion()
+std::string GetUpdateChannel() const;             // "stable" | "beta" | "dev"
+std::string GetUpdateDistribution() const;        // "standalone" | "appstore" | "msstore" | "testflight"
+std::string GetUpdateAction() const;              // "install" | "open-store"
+std::string GetUpdateStoreUrl() const;            // 商店更新已校验的官方页面链接；独立版或无效时为 ""
 std::string GetUpdateReleaseNotes() const;        // Markdown
 std::string GetUpdateReleaseNotesUrl() const;
-int64_t GetUpdateSize() const;                    // 安装包字节数；未知为 0
+int64_t GetUpdateSize() const;                    // 安装包字节数；未知或商店更新为 0
 ```
 
 更新说明统一为 Markdown：release index 直接给 Markdown；日后 AppcastSource 负责把
@@ -167,6 +193,12 @@ bool IsUpdateDownloaded() const;
 // 安装器会等待本进程退出，然后替换应用并重新启动它（Windows 上由安装程序自己决定是否启动）。
 // 返回 false 表示没有启动安装，应用照常运行，原因见 GetErrorMessage()。
 bool InstallUpdate();
+
+// 打开商店更新对应的应用商店或 TestFlight 页面。要求 IsUpdateAvailable() 为 true 且
+// GetUpdateAction() 为 "open-store"。优先使用宿主配置的 StoreAppId/StoreUrl，再回退到索引中
+// 可信的目标；先尝试原生商店 URI，打不开时回退到同一应用的官方 HTTPS 页面。禁止任意 URI、
+// 下载或调用安装器；打开后不标记为已安装。
+bool OpenUpdateStore();
 ```
 
 dazzle updater 不替应用退出：各 UI 框架有自己的退出流程（保存文档、关闭窗口），由应用在
@@ -196,6 +228,8 @@ std::string GetErrorCode() const;
 | `no-update` | 顺序不对：没有可下载的更新，或没有已下载的更新 | 下载、安装 |
 | `unknown-source` | `SetSource()` 指定的名字没有注册 | 检查 |
 | `invalid-version` | 当前版本不符合版本号语法 | 检查 |
+| `invalid-channel` | `SetChannel()` 指定了不支持的渠道 | 检查 |
+| `invalid-distribution` | `SetDistribution()` 指定了不支持的分发平台 | 检查 |
 | `network` | 无法连接、超时、HTTP 错误 | 检查、下载 |
 | `invalid-index` | 数据源格式不正确或 `schema` 不受支持 | 检查 |
 | `signature` | 未设置公钥、没有签名或签名不匹配 | 下载 |
@@ -203,6 +237,8 @@ std::string GetErrorCode() const;
 | `permission` | 没有权限写入或替换应用 | 安装 |
 | `app-location` | 应用在只读、临时或被系统转移（App Translocation）的位置运行 | 安装 |
 | `installer` | 解压或启动安装器失败 | 安装 |
+| `invalid-store-target` | 商店目标缺失、格式非法或指向不可信域名/协议 | 打开商店 |
+| `store-open` | 原生商店与官方 HTTPS 页面均无法打开 | 打开商店 |
 
 字符串而不是枚举，原因与 `SetSource()` 相同：codegen 目前不支持枚举。
 
@@ -247,6 +283,9 @@ if (updater.CheckForUpdates() && updater.IsUpdateAvailable()) {
 struct Release {
   std::string version;
   std::string display_version;
+  std::string channel;              // "stable" | "beta" | "dev"
+  std::string distribution;         // "standalone" | "appstore" | "msstore" | "testflight"
+  std::string action;               // "install" | "open-store"
   std::string release_notes;        // Markdown
   std::string release_notes_url;
   std::string download_url;
@@ -254,6 +293,8 @@ struct Release {
   std::string signature;            // Ed25519，Base64
   std::string format;               // "zip" | "exe" | "msi"
   std::string installer_arguments;
+  std::string store_app_id;
+  std::string store_url;
 };
 
 // 本机信息，由 Updater 填好交给 source。
@@ -262,6 +303,8 @@ struct UpdateQuery {
   std::string platform;             // "macos" | "windows" | "linux" | "ios" | "android" | "ohos"
   std::string arch;                 // "x64" | "arm64" | "x86"
   std::string system_version;       // 如 "14.5"、"10.0.22631"
+  std::string channel = "stable";           // "stable" | "beta" | "dev"
+  std::string distribution = "standalone";  // "standalone" | "appstore" | "msstore" | "testflight"
 };
 
 class UpdateSource {

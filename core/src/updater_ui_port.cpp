@@ -17,6 +17,12 @@ class RealUpdaterPort final : public UpdaterPort {
   std::string GetUpdateDisplayVersion() const override {
     return Updater::GetInstance().GetUpdateDisplayVersion();
   }
+  std::string GetUpdateDistribution() const override {
+    return Updater::GetInstance().GetUpdateDistribution();
+  }
+  std::string GetUpdateAction() const override {
+    return Updater::GetInstance().GetUpdateAction();
+  }
   std::string GetUpdateReleaseNotes() const override {
     return Updater::GetInstance().GetUpdateReleaseNotes();
   }
@@ -31,7 +37,9 @@ class RealUpdaterPort final : public UpdaterPort {
   bool IsUpdateDownloaded() const override { return Updater::GetInstance().IsUpdateDownloaded(); }
 
   bool InstallUpdate() override { return Updater::GetInstance().InstallUpdate(); }
+  bool OpenUpdateStore() override { return Updater::GetInstance().OpenUpdateStore(); }
 
+  std::string GetDistribution() const override { return Updater::GetInstance().GetDistribution(); }
   std::string GetErrorCode() const override { return Updater::GetInstance().GetErrorCode(); }
   std::string GetErrorMessage() const override { return Updater::GetInstance().GetErrorMessage(); }
   std::string GetCurrentVersion() const override { return Updater::GetInstance().GetCurrentVersion(); }

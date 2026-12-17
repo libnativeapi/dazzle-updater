@@ -36,8 +36,11 @@ fn main() {
     let ui = cache.contains("DAZZLE_WITH_UPDATER_UI:BOOL=ON");
     match env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
         os @ ("macos" | "ios") => {
-            if os == "macos" && ui {
-                println!("cargo:rustc-link-lib=framework=AppKit");
+            if os == "macos" {
+                println!("cargo:rustc-link-lib=framework=CoreServices");
+                if ui {
+                    println!("cargo:rustc-link-lib=framework=AppKit");
+                }
             }
             println!("cargo:rustc-link-lib=framework=Foundation");
             println!("cargo:rustc-link-lib=c++");

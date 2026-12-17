@@ -70,6 +70,10 @@ class ScriptedPort final : public UpdaterPort {
   bool has_update = true;
   bool download_ok = true;
   bool install_ok = true;
+  bool open_store_ok = true;
+  std::string distribution = "standalone";
+  std::string update_distribution = "standalone";
+  std::string update_action = "install";
   std::string version = "1.2.3";
   std::string display_version = "1.2.3";
   std::string notes;
@@ -82,6 +86,7 @@ class ScriptedPort final : public UpdaterPort {
   std::atomic<int> checks{0};
   std::atomic<int> downloads{0};
   std::atomic<int> installs{0};
+  std::atomic<int> open_stores{0};
   std::atomic<int> cancels{0};
   std::atomic<double> progress{0.0};
 
@@ -136,6 +141,12 @@ class ScriptedPort final : public UpdaterPort {
   std::string GetUpdateDisplayVersion() const override {
     return has_update ? display_version : std::string();
   }
+  std::string GetUpdateDistribution() const override {
+    return has_update ? update_distribution : std::string();
+  }
+  std::string GetUpdateAction() const override {
+    return has_update ? update_action : std::string();
+  }
   std::string GetUpdateReleaseNotes() const override { return has_update ? notes : std::string(); }
   std::string GetUpdateReleaseNotesUrl() const override {
     return has_update ? notes_url : std::string();
@@ -173,6 +184,12 @@ class ScriptedPort final : public UpdaterPort {
     return install_ok;
   }
 
+  bool OpenUpdateStore() override {
+    open_stores.fetch_add(1);
+    return open_store_ok;
+  }
+
+  std::string GetDistribution() const override { return distribution; }
   std::string GetErrorCode() const override { return error_code; }
   std::string GetErrorMessage() const override { return error_message; }
   std::string GetCurrentVersion() const override { return current_version; }
@@ -914,4 +931,67 @@ DAZZLE_TEST(updater_ui_accent_channels_and_foreground_contrast) {
   EXPECT_EQ(HexChannel("#0aFf80", 2), 128);
   EXPECT_TRUE(UseBlackOnAccent("#ffff00"));
   EXPECT_FALSE(UseBlackOnAccent("#0000ff"));
+}
+
+DAZZLE_TEST(updater_ui_store_update_opens_store_only_on_click_and_never_downloads_or_installs) {
+  struct StoreCase {
+    const char* distribution;
+    const char* button_label;
+  };
+  const StoreCase cases[] = {
+      {"appstore", "Update in App Store"},
+      {"msstore", "Update in Microsoft Store"},
+      {"testflight", "View in TestFlight"},
+  };
+
+  for (const StoreCase& store_case : cases) {
+    Fixture fixture;
+    fixture.port.distribution = store_case.distribution;
+    fixture.port.update_distribution = store_case.distribution;
+    fixture.port.update_action = "open-store";
+    fixture.port.version = "1.1.0";
+    fixture.port.display_version = "1.1.0";
+    fixture.port.notes = "Store release notes";
+
+    // Background check with automatic downloads enabled must NEVER download or auto-open store.
+    fixture.runner->SetAutomaticChecksEnabled(true);
+    fixture.runner->SetAutomaticDownloadsEnabled(true);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesInBackground());
+    const UiContent available = fixture.Settle();
+    EXPECT_EQ(static_cast<int>(available.state), static_cast<int>(UiState::kAvailable));
+    EXPECT_EQ(available.buttons[2].label, std::string(store_case.button_label));
+    EXPECT_FALSE(available.checkbox.visible);
+    EXPECT_EQ(fixture.port.downloads.load(), 0);
+    EXPECT_EQ(fixture.port.installs.load(), 0);
+    EXPECT_EQ(fixture.port.open_stores.load(), 0);
+
+    // Clicking Later closes without opening store.
+    fixture.backend.Send(UiEventKind::kSecondary);
+    EXPECT_FALSE(fixture.runner->IsVisible());
+    EXPECT_EQ(fixture.port.open_stores.load(), 0);
+
+    // Manual check -> click store button -> opens store, closes window, does NOT quit or install.
+    EXPECT_TRUE(fixture.runner->CheckForUpdates());
+    fixture.Settle();
+    fixture.backend.Send(UiEventKind::kPrimary);
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.open_stores.load(), 1);
+    EXPECT_EQ(fixture.port.downloads.load(), 0);
+    EXPECT_EQ(fixture.port.installs.load(), 0);
+    EXPECT_EQ(fixture.backend.Quits(), 0);
+    EXPECT_FALSE(fixture.runner->IsVisible());
+
+    // Store open failure shows Error window with store error step.
+    fixture.port.open_store_ok = false;
+    fixture.port.error_code = "store-open";
+    fixture.port.error_message = "no app registered";
+    EXPECT_TRUE(fixture.runner->CheckForUpdates());
+    fixture.Settle();
+    fixture.backend.Send(UiEventKind::kPrimary);
+    const UiContent err = fixture.Settle();
+    EXPECT_EQ(static_cast<int>(err.state), static_cast<int>(UiState::kError));
+    EXPECT_EQ(err.heading, std::string("An error occurred while opening the store."));
+    EXPECT_EQ(fixture.port.downloads.load(), 0);
+    EXPECT_EQ(fixture.port.installs.load(), 0);
+  }
 }

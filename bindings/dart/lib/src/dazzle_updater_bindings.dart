@@ -35,6 +35,30 @@ external void dazzle_updater_set_public_key(Pointer<Char> public_key);
 @Native<Pointer<Char> Function()>()
 external Pointer<Char> dazzle_updater_get_public_key();
 
+@Native<Void Function(Pointer<Char>)>()
+external void dazzle_updater_set_channel(Pointer<Char> channel);
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_channel();
+
+@Native<Void Function(Pointer<Char>)>()
+external void dazzle_updater_set_distribution(Pointer<Char> distribution);
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_distribution();
+
+@Native<Void Function(Pointer<Char>)>()
+external void dazzle_updater_set_store_app_id(Pointer<Char> app_id);
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_store_app_id();
+
+@Native<Void Function(Pointer<Char>)>()
+external void dazzle_updater_set_store_url(Pointer<Char> url);
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_store_url();
+
 @Native<Bool Function()>()
 external bool dazzle_updater_check_for_updates();
 
@@ -56,6 +80,18 @@ external Pointer<Char> dazzle_updater_get_update_release_notes_url();
 @Native<Int64 Function()>()
 external int dazzle_updater_get_update_size();
 
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_update_channel();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_update_distribution();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_update_action();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_update_store_url();
+
 @Native<Bool Function()>()
 external bool dazzle_updater_download_update();
 
@@ -71,6 +107,9 @@ external bool dazzle_updater_is_update_downloaded();
 @Native<Bool Function()>()
 external bool dazzle_updater_install_update();
 
+@Native<Bool Function()>()
+external bool dazzle_updater_open_update_store();
+
 @Native<Pointer<Char> Function()>()
 external Pointer<Char> dazzle_updater_get_error_message();
 
@@ -84,6 +123,14 @@ external void dazzle_release_index_source_set_url(Pointer<Char> url);
 
 @Native<Pointer<Char> Function()>()
 external Pointer<Char> dazzle_release_index_source_get_url();
+
+@Native<Void Function(Pointer<Char>)>()
+external void dazzle_release_index_source_set_accept_language(
+  Pointer<Char> accept_language,
+);
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_release_index_source_get_accept_language();
 
 // updater_ui_c.h
 

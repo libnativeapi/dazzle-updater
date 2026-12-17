@@ -52,6 +52,45 @@ void main() {
 
     expect(updater.installUpdate(), isFalse);
     expect(updater.errorCode, 'no-update');
+
+    expect(updater.openUpdateStore(), isFalse);
+    expect(updater.errorCode, 'no-update');
+  });
+
+  test('channel, distribution, store target and acceptLanguage round-trip', () {
+    final updater = Updater.instance;
+    final source = ReleaseIndexSource.instance;
+
+    updater.channel = null;
+    expect(updater.channel, 'stable');
+    updater.channel = 'beta';
+    expect(updater.channel, 'beta');
+    updater.channel = null;
+    expect(updater.channel, 'stable');
+
+    updater.distribution = null;
+    expect(updater.distribution, 'standalone');
+    updater.distribution = 'appstore';
+    expect(updater.distribution, 'appstore');
+    updater.distribution = null;
+    expect(updater.distribution, 'standalone');
+
+    updater.storeAppId = '6448123456';
+    expect(updater.storeAppId, '6448123456');
+    updater.storeAppId = null;
+    expect(updater.storeAppId, isNull);
+
+    updater.storeUrl = 'https://apps.apple.com/app/id6448123456';
+    expect(updater.storeUrl, 'https://apps.apple.com/app/id6448123456');
+    updater.storeUrl = null;
+    expect(updater.storeUrl, isNull);
+
+    source.acceptLanguage = 'zh-Hans';
+    expect(source.acceptLanguage, 'zh-Hans');
+    source.acceptLanguage = 'en-US\r\nBad: 1';
+    expect(source.acceptLanguage, 'zh-Hans');
+    source.acceptLanguage = null;
+    expect(source.acceptLanguage, isNull);
   });
 
   test('an unknown source and an empty url fail the check', () {

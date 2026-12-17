@@ -28,6 +28,7 @@ const UiStrings kEnglish = {
     /* error_check */ "An error occurred while checking for updates.",
     /* error_download */ "An error occurred while downloading the update.",
     /* error_install */ "An error occurred while installing the update.",
+    /* error_open_store */ "An error occurred while opening the store.",
     /* error_network */
     "Couldn’t connect to the update server. Check your internet connection and try again.",
     /* error_invalid_index */
@@ -42,6 +43,12 @@ const UiStrings kEnglish = {
     "{0} is running from a read-only or temporary location and can’t be updated there. Move it to "
     "the Applications folder, open it from there and try again.",
     /* error_installer */ "The installer couldn’t be started. Try again later.",
+    /* error_invalid_store_target */
+    "No valid store page is configured for this update. Try again later, or contact the developer.",
+    /* error_store_open */
+    "Couldn’t open the store page. Check your system settings or internet connection and try again.",
+    /* error_invalid_config */
+    "The update channel or distribution configuration is invalid. Contact the developer.",
     /* error_other */ "An unknown error occurred. Try again later.",
     /* skip */ "Skip This Version",
     /* automatic_downloads */ "Automatically download and install updates in the future",
@@ -59,6 +66,9 @@ const UiStrings kEnglish = {
     /* later */ "Later",
     /* install_update */ "Install Update",
     /* install_and_relaunch */ "Install and Relaunch",
+    /* update_in_app_store */ "Update in App Store",
+    /* update_in_microsoft_store */ "Update in Microsoft Store",
+    /* view_in_testflight */ "View in TestFlight",
     /* ok */ "OK",
 };
 
@@ -79,6 +89,7 @@ const UiStrings kSimplifiedChinese = {
     /* error_check */ "检查更新时出错",
     /* error_download */ "下载更新时出错",
     /* error_install */ "安装更新时出错",
+    /* error_open_store */ "打开应用商店时出错",
     /* error_network */ "无法连接到更新服务器。请检查网络连接后再试。",
     /* error_invalid_index */ "更新信息的格式不正确。请稍后再试，或联系开发者。",
     /* error_signature */ "更新包的签名无效，已停止安装。请稍后再试，或联系开发者。",
@@ -88,6 +99,9 @@ const UiStrings kSimplifiedChinese = {
     /* error_app_location */
     "{0} 正在从只读或临时位置运行，无法原地更新。请将它移到\"应用程序\"文件夹，从那里重新打开后再试。",
     /* error_installer */ "无法启动安装程序。请稍后再试。",
+    /* error_invalid_store_target */ "未配置有效的应用商店页面地址。请稍后再试，或联系开发者。",
+    /* error_store_open */ "无法打开应用商店页面。请检查系统设置或网络连接后再试。",
+    /* error_invalid_config */ "更新渠道或分发平台配置无效。请联系开发者。",
     /* error_other */ "发生了未知错误。请稍后再试。",
     /* skip */ "跳过此版本",
     /* automatic_downloads */ "以后自动下载并安装更新",
@@ -102,6 +116,9 @@ const UiStrings kSimplifiedChinese = {
     /* later */ "以后再说",
     /* install_update */ "安装更新",
     /* install_and_relaunch */ "安装并重新启动",
+    /* update_in_app_store */ "前往 App Store 更新",
+    /* update_in_microsoft_store */ "前往 Microsoft Store 更新",
+    /* view_in_testflight */ "在 TestFlight 中查看",
     /* ok */ "好",
 };
 

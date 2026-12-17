@@ -47,6 +47,58 @@ void dazzle_updater_set_public_key(const char* public_key);
 DAZZLE_EXPORT
 char* dazzle_updater_get_public_key(void);
 
+/// Set the release channel to check.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_updater_set_channel(const char* channel);
+
+/// Get the release channel to check.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_channel(void);
+
+/// Set the distribution channel of the running build.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_updater_set_distribution(const char* distribution);
+
+/// Get the distribution channel of the running build.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_distribution(void);
+
+/// Set the store application identifier for store distributions.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_updater_set_store_app_id(const char* app_id);
+
+/// Get the configured store application identifier.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_store_app_id(void);
+
+/// Set a trusted store product or testing URL for store distributions.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_updater_set_store_url(const char* url);
+
+/// Get the configured store URL.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_store_url(void);
+
 /// Find the newest update offered to this machine.
 DAZZLE_EXPORT
 bool dazzle_updater_check_for_updates(void);
@@ -87,6 +139,34 @@ char* dazzle_updater_get_update_release_notes_url(void);
 DAZZLE_EXPORT
 int64_t dazzle_updater_get_update_size(void);
 
+/// The release channel of the update found by the last check.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_update_channel(void);
+
+/// The distribution of the update found by the last check.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_update_distribution(void);
+
+/// The action required to apply the update found by the last check.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_update_action(void);
+
+/// The resolved official store URL for a store update.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_update_store_url(void);
+
 /// Download the update found by the last check and verify its signature.
 DAZZLE_EXPORT
 bool dazzle_updater_download_update(void);
@@ -106,6 +186,10 @@ bool dazzle_updater_is_update_downloaded(void);
 /// Start installing the downloaded update.
 DAZZLE_EXPORT
 bool dazzle_updater_install_update(void);
+
+/// Open the store or TestFlight page for the update found by the last check.
+DAZZLE_EXPORT
+bool dazzle_updater_open_update_store(void);
 
 /// The error message of the last failed action.
 ///

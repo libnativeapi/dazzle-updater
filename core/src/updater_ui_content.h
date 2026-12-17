@@ -26,7 +26,9 @@ struct ContentInput {
   std::string current_version;
   std::string update_version;
   std::string update_display_version;
-  std::string release_notes;      // Markdown, as GetUpdateReleaseNotes() returns it
+  std::string update_distribution;  // "standalone", "appstore", "msstore" or "testflight"
+  std::string update_action;        // "install" or "open-store"
+  std::string release_notes;        // Markdown, as GetUpdateReleaseNotes() returns it
   std::string release_notes_url;  // linked when there are no notes
   int64_t update_size = 0;        // bytes; 0 when the release index does not say
   double progress = 0.0;          // 0.0–1.0, or negative when the total size is unknown
