@@ -115,12 +115,12 @@ The helper defaults the macOS deployment target to 13.0 to match `Package.swift`
 Development executables find the shared library in this checkout's `build/lib`.
 Distribute the library with your executable and configure a runtime search path:
 
-- **macOS:** embed and sign `libdazzle_updater.dylib` in the app's
+- **macOS:** embed and sign `libDazzleUpdater.dylib` in the app's
   `Contents/Frameworks`, and add `@executable_path/../Frameworks` to the app's
-  Runpath Search Paths. Its install name is `@rpath/libdazzle_updater.dylib`.
+  Runpath Search Paths. Its install name is `@rpath/libDazzleUpdater.dylib`.
   For a command-line program, place it beside the executable and build with
   `swift build -c release -Xlinker -rpath -Xlinker @executable_path`.
-- **Linux:** place `libdazzle_updater.so` beside the executable and build with
+- **Linux:** place `libDazzleUpdater.so` beside the executable and build with
   `swift build -c release -Xlinker -rpath -Xlinker '$ORIGIN'`. The destination
   also needs Swift's runtime and the system libraries linked by CMake,
   including libcurl and GTK 4 when enabled.

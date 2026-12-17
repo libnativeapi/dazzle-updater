@@ -15,9 +15,10 @@ platforms answer `"not supported on this platform"` until their implementations 
 - CMake 3.10+
 - A C++17 compiler (Xcode Command Line Tools on macOS, MSVC on Windows, GCC or Clang on Linux)
 
-Building `DazzleUpdater.csproj` compiles the dazzle updater C++ core from source with CMake and copies
-the shared library next to your app, where `[LibraryImport("dazzle_updater")]` finds it. There is
-no library to copy by hand.
+Building `DazzleUpdater.csproj` compiles the C++ core with CMake and copies the native
+library next to the managed assembly `DazzleUpdater.dll`. The binding imports
+`DazzleUpdater.Native`, which resolves to `DazzleUpdater.Native.dll` on Windows,
+`libDazzleUpdater.Native.dylib` on macOS or `libDazzleUpdater.Native.so` on Linux.
 
 Only the host OS is supported for now: the native library is built for the machine you
 build on.

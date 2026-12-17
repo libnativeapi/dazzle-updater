@@ -21,8 +21,15 @@ let package = Package(
             name: "DazzleUpdater",
             dependencies: ["CDazzleUpdater"],
             linkerSettings: [
-                .linkedLibrary("dazzle_updater"),
-                .unsafeFlags(["-L", nativeLibraryDirectory]),
+                // Link the file directly so SwiftPM's libDazzleUpdater.a cannot shadow it.
+                .unsafeFlags(
+                    ["-Xlinker", "\(nativeLibraryDirectory)/libDazzleUpdater.dylib"],
+                    .when(platforms: [.macOS])
+                ),
+                .unsafeFlags(
+                    ["-Xlinker", "\(nativeLibraryDirectory)/libDazzleUpdater.so"],
+                    .when(platforms: [.linux])
+                ),
                 .unsafeFlags(
                     ["-Xlinker", "-rpath", "-Xlinker", nativeLibraryDirectory],
                     .when(platforms: [.macOS, .linux])

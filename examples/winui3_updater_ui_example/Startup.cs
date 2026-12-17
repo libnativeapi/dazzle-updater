@@ -1,5 +1,5 @@
 // A real WinUI 3 host application for dazzle_updater's update windows: it wires the generated
-// C# binding (which builds core/ with CMake and loads dazzle_updater.dll) so
+// C# binding (which builds core/ with CMake and loads DazzleUpdater.Native.dll) so
 // the three windows can be looked at on Windows, next to the macOS ones.
 
 namespace DazzleUpdater.WinUI3UpdaterUiExample;

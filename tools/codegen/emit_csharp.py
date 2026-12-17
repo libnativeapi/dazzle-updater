@@ -45,7 +45,7 @@ def _xml(indent: str, paragraphs: list[str], params: dict[str, str] | None = Non
 def native_methods(classes: list[Class]) -> str:
     out = [BANNER, "using System.Runtime.InteropServices;", "", "namespace DazzleUpdater;", "",
            "/// <summary>", "/// Declarations of the dazzle_updater C ABI (<c>core/src/capi/</c>).", "/// </summary>",
-           "internal static partial class NativeMethods", "{", '    private const string Library = "dazzle_updater";',
+           "internal static partial class NativeMethods", "{", '    private const string Library = "DazzleUpdater.Native";',
            "", "    // string_utils_c.h", "", "    [LibraryImport(Library)]",
            "    internal static partial void dazzle_free_c_str(nint str);"]
     for cls in classes:

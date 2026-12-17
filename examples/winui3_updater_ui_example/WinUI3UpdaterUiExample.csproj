@@ -34,7 +34,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The project reference is what builds core/ with CMake and ships dazzle_updater.dll; the
+    <!-- The project reference is what builds core/ with CMake and ships DazzleUpdater.Native.dll; the
          plain reference is what makes the binding a runtime asset of this net9.0-windows
          app, which a net8.0 project reference alone is not. -->
     <ProjectReference Include="../../bindings/csharp/DazzleUpdater.csproj" ReferenceOutputAssembly="false" />

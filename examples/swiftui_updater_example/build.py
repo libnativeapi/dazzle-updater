@@ -46,7 +46,8 @@ def main():
     binary_dir = Path(subprocess.check_output(
         [*build_command, "--show-bin-path"], cwd=HERE, text=True).strip())
     verify_build_version(binary_dir / "SwiftUIUpdaterExample", sdk_version)
-    verify_build_version(BINDING / "build/lib/libdazzle_updater.dylib", sdk_version)
+    native_library = BINDING / "build/lib/libDazzleUpdater.dylib"
+    verify_build_version(native_library, sdk_version)
     app = HERE / "build/DazzleUpdaterSwiftUI.app"
     if app.exists():
         shutil.rmtree(app)
@@ -55,7 +56,7 @@ def main():
     executable.parent.mkdir(parents=True)
     frameworks.mkdir(parents=True)
     shutil.copy2(binary_dir / "SwiftUIUpdaterExample", executable)
-    shutil.copy2(BINDING / "build/lib/libdazzle_updater.dylib", frameworks)
+    shutil.copy2(native_library, frameworks)
     # The distributed app must load its embedded library, even on this workstation.
     run("install_name_tool", "-delete_rpath", str(BINDING / "build/lib"), str(executable))
     with (app / "Contents/Info.plist").open("wb") as output:

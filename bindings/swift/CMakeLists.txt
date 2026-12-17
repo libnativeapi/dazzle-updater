@@ -13,6 +13,7 @@ set(BUILD_TESTING OFF CACHE BOOL "Build core tests" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../core" core)
 
 set_target_properties(dazzle_updater PROPERTIES
+    OUTPUT_NAME "DazzleUpdater"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<0:>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<0:>"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<0:>"

@@ -10,6 +10,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../core" core)
 # One location for every generator, including Visual Studio and Xcode. The empty
 # generator expression prevents multi-config generators adding a Release/ suffix.
 set_target_properties(dazzle_updater PROPERTIES
+    OUTPUT_NAME "dazzleupdater"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<0:>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<0:>"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<0:>"
@@ -17,3 +18,6 @@ set_target_properties(dazzle_updater PROPERTIES
     BUILD_WITH_INSTALL_NAME_DIR ON
     INSTALL_NAME_DIR "@rpath"
 )
+if(WIN32)
+    set_target_properties(dazzle_updater PROPERTIES PREFIX "")
+endif()

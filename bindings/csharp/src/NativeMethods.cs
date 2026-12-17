@@ -9,7 +9,7 @@ namespace DazzleUpdater;
 /// </summary>
 internal static partial class NativeMethods
 {
-    private const string Library = "dazzle_updater";
+    private const string Library = "DazzleUpdater.Native";
 
     // string_utils_c.h
 

@@ -1,7 +1,7 @@
 // Every touch of the generated C# binding lives here, in one small class.
 //
 // Two reasons. The native library may be missing (a build without it, a machine where
-// dazzle_updater.dll did not travel), and .NET resolves a referenced type when the method that
+// DazzleUpdater.Native.dll did not travel), and .NET resolves a referenced type when the method that
 // names it is compiled — not where the caller's try block is. Keeping the reference in its
 // own method means the caller's try/catch can catch the failure and say so in the log.
 using DazzleUpdater;

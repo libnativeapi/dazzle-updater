@@ -23,19 +23,13 @@
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
-  <!--
-    Build the dazzle_updater core (bindings/csharp -> core/) as a shared library with CMake and
-    ship it next to the managed assembly, so [LibraryImport("dazzle_updater")] resolves it.
-  -->
+  <!-- Keep the native DLL distinct from the managed DazzleUpdater.dll on Windows. -->
   <PropertyGroup>
-    <DazzleUpdaterCoreDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../core'))</DazzleUpdaterCoreDir>
-    <DazzleUpdaterCMakeDir>$(MSBuildThisFileDirectory)obj/cmake</DazzleUpdaterCMakeDir>
-    <DazzleUpdaterLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">dazzle_updater.dll</DazzleUpdaterLibraryName>
-    <DazzleUpdaterLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libdazzle_updater.dylib</DazzleUpdaterLibraryName>
-    <DazzleUpdaterLibraryName Condition="'$(DazzleUpdaterLibraryName)' == ''">libdazzle_updater.so</DazzleUpdaterLibraryName>
-    <!-- Visual Studio generators add a per-configuration directory. -->
-    <DazzleUpdaterLibraryPath Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(DazzleUpdaterCMakeDir)/src/Release/$(DazzleUpdaterLibraryName)</DazzleUpdaterLibraryPath>
-    <DazzleUpdaterLibraryPath Condition="'$(DazzleUpdaterLibraryPath)' == ''">$(DazzleUpdaterCMakeDir)/src/$(DazzleUpdaterLibraryName)</DazzleUpdaterLibraryPath>
+    <DazzleUpdaterCMakeDir>$(MSBuildThisFileDirectory)obj/native</DazzleUpdaterCMakeDir>
+    <DazzleUpdaterLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">DazzleUpdater.Native.dll</DazzleUpdaterLibraryName>
+    <DazzleUpdaterLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libDazzleUpdater.Native.dylib</DazzleUpdaterLibraryName>
+    <DazzleUpdaterLibraryName Condition="'$(DazzleUpdaterLibraryName)' == ''">libDazzleUpdater.Native.so</DazzleUpdaterLibraryName>
+    <DazzleUpdaterLibraryPath>$(DazzleUpdaterCMakeDir)/lib/$(DazzleUpdaterLibraryName)</DazzleUpdaterLibraryPath>
     <DazzleUpdaterRuntimeId>$([System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)</DazzleUpdaterRuntimeId>
   </PropertyGroup>
 
@@ -48,7 +42,7 @@
   </ItemGroup>
 
   <Target Name="BuildDazzleUpdaterCore" BeforeTargets="BeforeBuild">
-    <Exec Command="cmake -S &quot;$(DazzleUpdaterCoreDir)&quot; -B &quot;$(DazzleUpdaterCMakeDir)&quot; -DDAZZLE_BUILD_SHARED=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release" />
+    <Exec Command="cmake -S &quot;$(MSBuildProjectDirectory)&quot; -B &quot;$(DazzleUpdaterCMakeDir)&quot; -DCMAKE_BUILD_TYPE=Release" />
     <Exec Command="cmake --build &quot;$(DazzleUpdaterCMakeDir)&quot; --target dazzle_updater --config Release" />
     <Error Condition="!Exists('$(DazzleUpdaterLibraryPath)')" Text="dazzle_updater: $(DazzleUpdaterLibraryPath) was not built." />
   </Target>

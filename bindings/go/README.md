@@ -39,7 +39,7 @@ after changing native sources. Go does not run this step during `go build` or `g
 the API wrappers themselves are generated separately by the repository's `./codegen`.
 
 On Windows, add `build/lib` to `PATH` before running tests or programs, so Windows can
-load `dazzle_updater.dll`. For example, in PowerShell from this directory:
+load `dazzleupdater.dll`. For example, in PowerShell from this directory:
 
 ```powershell
 go generate ./...
@@ -112,14 +112,14 @@ go generate ./...
 The executable needs the shared native library. Development builds locate it in this
 checkout's `build/lib`. For distribution:
 
-- **macOS:** copy `libdazzle_updater.dylib` beside the executable and add its runtime
+- **macOS:** copy `libdazzleupdater.dylib` beside the executable and add its runtime
   search path when building: `go build -ldflags='-extldflags=-Wl,-rpath,@executable_path'`.
-  The dylib's install name is `@rpath/libdazzle_updater.dylib`. For an app bundle, place
+  The dylib's install name is `@rpath/libdazzleupdater.dylib`. For an app bundle, place
   the dylib in `Contents/Frameworks` and use `@executable_path/../Frameworks` instead.
-- **Linux:** copy `libdazzle_updater.so` beside the executable; the binding includes
+- **Linux:** copy `libdazzleupdater.so` beside the executable; the binding includes
   `$ORIGIN` in the runtime search path. The destination also needs the system libraries
   linked by CMake, including libcurl and GTK 4 when enabled.
-- **Windows:** copy `dazzle_updater.dll` beside the executable, together with its native
+- **Windows:** copy `dazzleupdater.dll` beside the executable, together with its native
   runtime dependencies.
 
 Cross-compilation is not configured by these build commands. Use matching Go and
