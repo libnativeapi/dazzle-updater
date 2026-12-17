@@ -65,6 +65,33 @@ final class UpdaterUI {
     (namePtr) => dazzle_updater_ui_set_app_name(namePtr),
   );
 
+  /// Get the configured accent colour.
+  ///
+  /// Returns the `#RRGGBB` value set with `accentColor`, or "" for the platform default.
+  ///
+  /// Set the accent colour of the built-in update windows.
+  ///
+  /// Changes apply to open windows on the UI thread and to future windows.
+  /// This setting is local to the process and leaves the host theme alone.
+  /// Use an sRGB colour in `#RRGGBB` format or an empty string to restore the platform
+  /// default. Invalid colours leave the previous setting unchanged.
+  ///
+  /// Platform availability:
+  /// macOS: ✅ (default buttons, check boxes, links and progress bars)
+  /// Windows: ✅ (WinUI 3 buttons, check boxes, links and progress bars outside high contrast)
+  /// Linux: ✅ (GTK 4 buttons, check boxes, links and progress bars)
+  /// iOS: ❌ (no built-in windows)
+  /// Android: ❌ (no built-in windows)
+  /// OHOS: ❌ (no built-in windows)
+  ///
+  /// An empty string comes back as `null`.
+  String? get accentColor => takeCString(dazzle_updater_ui_get_accent_color());
+
+  set accentColor(String? value) => withCString(
+    value ?? '',
+    (colorPtr) => dazzle_updater_ui_set_accent_color(colorPtr),
+  );
+
   /// Whether the user agreed to automatic update checks.
   ///
   /// Returns true when the user (or the application) said yes.

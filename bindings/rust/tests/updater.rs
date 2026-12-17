@@ -1,4 +1,13 @@
-use dazzle_updater::{ReleaseIndexSource, Updater};
+use dazzle_updater::{ReleaseIndexSource, Updater, UpdaterUI};
+
+#[test]
+fn accent_color_round_trips_and_resets() {
+    let ui = UpdaterUI::instance();
+    ui.set_accent_color("#7C3AED");
+    assert_eq!(ui.accent_color().as_deref(), Some("#7C3AED"));
+    ui.set_accent_color("");
+    assert_eq!(ui.accent_color(), None);
+}
 
 // Updater and ReleaseIndexSource are process-wide and tests run in parallel, so every
 // check that mutates them lives in this one test.
@@ -22,7 +31,10 @@ fn configuration_round_trips_and_the_actions_keep_their_order() {
         Some("https://example.com/myapp/releases.json")
     );
     source.set_url("https://例子.example/更新.json");
-    assert_eq!(source.url().as_deref(), Some("https://例子.example/更新.json"));
+    assert_eq!(
+        source.url().as_deref(),
+        Some("https://例子.example/更新.json")
+    );
     source.set_url("");
     assert_eq!(source.url(), None);
 

@@ -204,6 +204,9 @@ UiRunner* NewRunner() {
                                   dazzle_updater::internal::UiStringsFor({PreviewChinese() ? "zh-Hans"
                                                                                   : "en"}));
   runner->SetAppName("DazzleUpdater Demo");
+  if (const char* accent = std::getenv("DAZZLE_PREVIEW_ACCENT")) {
+    runner->SetAccentColor(accent);
+  }
   return runner;
 }
 

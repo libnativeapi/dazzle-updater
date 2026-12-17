@@ -93,6 +93,41 @@ public sealed class UpdaterUI
     }
 
     /// <summary>
+    /// Get the configured accent colour.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the <c>#RRGGBB</c> value set with <c>AccentColor</c>, or "" for the platform default.
+    /// </para>
+    /// <para>
+    /// Set the accent colour of the built-in update windows.
+    /// </para>
+    /// <para>
+    /// Changes apply to open windows on the UI thread and to future windows.
+    /// This setting is local to the process and leaves the host theme alone.
+    /// Use an sRGB colour in <c>#RRGGBB</c> format or an empty string to restore the platform
+    /// default. Invalid colours leave the previous setting unchanged.
+    /// </para>
+    /// <para>
+    /// Platform availability:
+    /// macOS: ✅ (default buttons, check boxes, links and progress bars)
+    /// Windows: ✅ (WinUI 3 buttons, check boxes, links and progress bars outside high contrast)
+    /// Linux: ✅ (GTK 4 buttons, check boxes, links and progress bars)
+    /// iOS: ❌ (no built-in windows)
+    /// Android: ❌ (no built-in windows)
+    /// OHOS: ❌ (no built-in windows)
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? AccentColor
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_ui_get_accent_color());
+        set => NativeMethods.dazzle_updater_ui_set_accent_color(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
     /// Whether the user agreed to automatic update checks.
     /// </summary>
     /// <remarks>

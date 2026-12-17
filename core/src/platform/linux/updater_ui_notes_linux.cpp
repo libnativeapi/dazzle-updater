@@ -37,10 +37,12 @@ bool IsLinkableScheme(const std::string& url) {
          url.compare(0, 7, "mailto:") == 0;
 }
 
+constexpr const char* kDefaultLinkColor = "#1c71d8";
+
 struct RenderState {
   GtkTextBuffer* buffer = nullptr;
   std::vector<std::string>* urls = nullptr;
-  const char* link_color = "#1c71d8";
+  const char* link_color = kDefaultLinkColor;
   /// The tag of the block being drawn, applied to everything inside it.
   std::string block_tag;
   /// The tags the enclosing spans opened, innermost last.
@@ -300,6 +302,18 @@ int TextCallback(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* user
 }
 
 }  // namespace
+
+void UpdateNotesLinkColor(GtkTextBuffer* buffer, const char* link_color) {
+  GtkTextTagTable* tags = gtk_text_buffer_get_tag_table(buffer);
+  for (size_t index = 0;; ++index) {
+    const std::string name = "link-" + std::to_string(index);
+    GtkTextTag* tag = gtk_text_tag_table_lookup(tags, name.c_str());
+    if (tag == nullptr) {
+      break;
+    }
+    g_object_set(tag, "foreground", link_color ? link_color : kDefaultLinkColor, nullptr);
+  }
+}
 
 void RenderNotesInto(GtkTextBuffer* buffer, const std::string& markdown,
                      std::vector<std::string>* urls, const char* link_color) {

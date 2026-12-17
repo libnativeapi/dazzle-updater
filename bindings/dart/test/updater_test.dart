@@ -2,6 +2,14 @@ import 'package:dazzle_updater/dazzle_updater.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the update window accent colour round-trips and resets', () {
+    final ui = UpdaterUI.instance;
+    ui.accentColor = '#7C3AED';
+    expect(ui.accentColor, '#7C3AED');
+    ui.accentColor = null;
+    expect(ui.accentColor, isNull);
+  });
+
   test('the source defaults to the release index and round-trips', () {
     final updater = Updater.instance;
     updater.source = null;

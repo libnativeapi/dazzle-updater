@@ -5,6 +5,16 @@ namespace DazzleUpdater.Tests;
 public class UpdaterTests
 {
     [Fact]
+    public void AccentColorRoundTripsAndResets()
+    {
+        var ui = UpdaterUI.Instance;
+        ui.AccentColor = "#7C3AED";
+        Assert.Equal("#7C3AED", ui.AccentColor);
+        ui.AccentColor = null;
+        Assert.Null(ui.AccentColor);
+    }
+
+    [Fact]
     public void SourceDefaultsToTheReleaseIndexAndRoundTrips()
     {
         var updater = Updater.Instance;

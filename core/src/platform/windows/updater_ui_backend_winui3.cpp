@@ -42,6 +42,7 @@
 #include <windows.h>
 
 #include "../../foundation/updater_ui_backend.h"
+#include "../../updater_ui_color.h"
 #include "md4c/md4c.h"
 
 #include <algorithm>
@@ -180,6 +181,63 @@ media::Brush ThemeBrush(const wchar_t* key, uint32_t light, uint32_t dark) {
       255, static_cast<uint8_t>((rgb >> 16) & 0xFF), static_cast<uint8_t>((rgb >> 8) & 0xFF),
       static_cast<uint8_t>(rgb & 0xFF)));
 }
+
+/// This grid's local resources contain only our accent overrides. Keep the brushes
+/// alive during colour-panel drags so existing templates see each new colour.
+struct AccentBrushes {
+  media::SolidColorBrush normal{nullptr}, hover{nullptr}, pressed{nullptr}, ink{nullptr};
+
+  void Apply(controls::Grid const& root, const std::string& hex) {
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    const bool high_contrast =
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.cbSize, &contrast, 0) &&
+        (contrast.dwFlags & HCF_HIGHCONTRASTON);
+    if (hex.empty() || high_contrast) {
+      if (normal) {
+        root.Resources().Clear();
+        *this = AccentBrushes{};
+      }
+      return;
+    }
+
+    auto color = winrt::Windows::UI::ColorHelper::FromArgb(
+        255, static_cast<uint8_t>(HexChannel(hex, 0)), static_cast<uint8_t>(HexChannel(hex, 1)),
+        static_cast<uint8_t>(HexChannel(hex, 2)));
+    const uint8_t text = UseBlackOnAccent(hex) ? 0 : 255;
+    const auto foreground = winrt::Windows::UI::ColorHelper::FromArgb(255, text, text, text);
+    if (normal) {
+      normal.Color(color);
+      ink.Color(foreground);
+      color.A = 230;
+      hover.Color(color);
+      color.A = 204;
+      pressed.Color(color);
+      return;
+    }
+
+    normal = media::SolidColorBrush(color);
+    ink = media::SolidColorBrush(foreground);
+    color.A = 230;
+    hover = media::SolidColorBrush(color);
+    color.A = 204;
+    pressed = media::SolidColorBrush(color);
+    auto resources = root.Resources();
+    resources.Insert(winrt::box_value(winrt::hstring(L"ProgressBarForeground")), normal);
+    auto install = [&](const std::wstring& suffix, const media::Brush& fill) {
+      for (const auto* key : {L"AccentButtonBackground", L"CheckBoxCheckBackgroundFillChecked",
+                              L"CheckBoxCheckBackgroundStrokeChecked", L"HyperlinkButtonForeground"}) {
+        resources.Insert(winrt::box_value(winrt::hstring(key + suffix)), fill);
+      }
+      for (const auto* key : {L"AccentButtonForeground", L"CheckBoxCheckGlyphForegroundChecked"}) {
+        resources.Insert(winrt::box_value(winrt::hstring(key + suffix)), ink);
+      }
+    };
+    install(L"", normal);
+    install(L"PointerOver", hover);
+    install(L"Pressed", pressed);
+  }
+};
 
 /// The prototype's Windows colours, from the theme when the host merged it.
 media::Brush SecondaryText() {
@@ -345,9 +403,11 @@ bool IsLinkableScheme(const std::string& url) {
 /// link, or a link inside a list item, comes out right.
 class NotesWriter {
  public:
-  explicit NotesWriter(controls::RichTextBlock const& target) : blocks_(target.Blocks()) {}
+  NotesWriter(controls::RichTextBlock const& target, std::vector<documents::Hyperlink>& hyperlinks)
+      : blocks_(target.Blocks()), hyperlinks_(hyperlinks) {}
 
   void Render(const std::string& markdown) {
+    hyperlinks_.clear();
     blocks_.Clear();
     MD_PARSER parser;
     std::memset(&parser, 0, sizeof(parser));
@@ -532,6 +592,7 @@ class NotesWriter {
           try {
             documents::Hyperlink hyperlink;
             hyperlink.NavigateUri(winrt::Windows::Foundation::Uri(winrt::to_hstring(url)));
+            hyperlinks_.push_back(hyperlink);
             span = hyperlink;
             in_link_ = true;
           } catch (...) {
@@ -621,6 +682,7 @@ class NotesWriter {
   }
 
   winrt::Microsoft::UI::Xaml::Documents::BlockCollection blocks_;
+  std::vector<documents::Hyperlink>& hyperlinks_;
   documents::Paragraph paragraph_{nullptr};
   std::vector<documents::Span> spans_;
   std::vector<bool> links_;
@@ -640,6 +702,8 @@ struct WindowState {
   WindowKind kind = WindowKind::kNone;
   xaml::Window window{nullptr};
   controls::Grid root{nullptr};
+  AccentBrushes accent;
+  std::vector<documents::Hyperlink> hyperlinks;
   controls::Grid layout{nullptr};
   controls::TextBlock title{nullptr};
   controls::TextBlock heading{nullptr};
@@ -660,6 +724,16 @@ struct WindowState {
   bool closable = true;
   bool updating_checkbox = false;
   bool shown = false;
+
+  void TintLinks() const {
+    for (const auto& link : hyperlinks) {
+      if (accent.normal) {
+        link.Foreground(accent.normal);
+      } else {
+        link.ClearValue(documents::TextElement::ForegroundProperty());
+      }
+    }
+  }
 };
 
 }  // namespace
@@ -684,6 +758,25 @@ class WinUi3Backend final : public UiBackend {
 
   void Draw(const UiContent& content) override {
     Run([this, content] { DrawOnThread(content); }, Work::kDraw);
+  }
+
+  void UpdateAccentColor(const std::string& color) override {
+    Run([this, color] {
+      if (auto* state = WindowOnScreen()) {
+        const bool had_override = static_cast<bool>(state->accent.normal);
+        state->accent.Apply(state->root, color);
+        if (had_override != static_cast<bool>(state->accent.normal)) {
+          // Re-resolve ThemeResource references only when adding or removing the
+          // local overrides. Both changes run on the same XAML turn before layout.
+          auto root = state->root;
+          const auto requested = root.RequestedTheme();
+          root.RequestedTheme(root.ActualTheme() == xaml::ElementTheme::Light
+                                  ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light);
+          root.RequestedTheme(requested);
+          state->TintLinks();
+        }
+      }
+    });
   }
 
   void Hide() override {
@@ -991,6 +1084,7 @@ class WinUi3Backend final : public UiBackend {
     }
 
     auto root = controls::Grid();
+    state.accent.Apply(root, content.accent_color);
     root.Background(PageBackground());
     root.RowDefinitions().Append(controls::RowDefinition());
     root.RowDefinitions().Append(controls::RowDefinition());
@@ -1268,7 +1362,8 @@ class WinUi3Backend final : public UiBackend {
     state.has_notes = !content.notes_markdown.empty();
     if (state.notes_text && content.notes_markdown != state.notes_markdown) {
       // Only when the notes change: a redraw for the check box must not scroll them back.
-      NotesWriter(state.notes_text).Render(content.notes_markdown);
+      NotesWriter(state.notes_text, state.hyperlinks).Render(content.notes_markdown);
+      state.TintLinks();
       state.notes_markdown = content.notes_markdown;
     }
     if (state.notes) {

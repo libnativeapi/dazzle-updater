@@ -19,10 +19,11 @@ clang++ -std=c++17 -fobjc-arc -I src -I third_party \
 ```
 
 The pictures land in `build/preview/` (`01-checking.png` … `12-downloaded.png`); that
-directory is a build artifact and is not committed. Three environment variables select
+directory is a build artifact and is not committed. These environment variables select
 what is rendered, and the file prefix:
 
 ```bash
+DAZZLE_PREVIEW_ACCENT='#7C3AED' ./build/preview/updater_ui_preview    # custom accent
 DAZZLE_PREVIEW_DARK=1 ./build/preview/updater_ui_preview               # dark appearance
 DAZZLE_PREVIEW_LANG=zh ./build/preview/updater_ui_preview              # Simplified Chinese
 DAZZLE_PREVIEW_PREFIX=dark- ./build/preview/updater_ui_preview         # name the files
@@ -50,7 +51,7 @@ DISPLAY=:99 GDK_BACKEND=x11 GSK_RENDERER=cairo DAZZLE_PREVIEW_OUT=build/preview-
 ```
 
 The environment variables are the macOS ones: `DAZZLE_PREVIEW_OUT` for the directory, `DAZZLE_PREVIEW_DARK=1`, `DAZZLE_PREVIEW_LANG=zh`,
-`DAZZLE_PREVIEW_PREFIX=dark-`. `DAZZLE_OMARCHY_COLORS=<path to a colors.toml>` renders the
+`DAZZLE_PREVIEW_PREFIX=dark-`, `DAZZLE_PREVIEW_ACCENT='#7C3AED'`. `DAZZLE_OMARCHY_COLORS=<path to a colors.toml>` renders the
 windows the way they come out on Omarchy with that theme (the backend reads the palette
 from the Omarchy state directory on a real Omarchy desktop; the variable points it at any
 palette, on any machine). The tool also builds against Homebrew's GTK 4 on macOS, which is
@@ -64,7 +65,8 @@ Notes on what the pictures show:
   the traffic lights and the window's corners come from. The window titles are printed
   next to each file name.
 - The buttons, check boxes and progress bars are AppKit's own, laid out as Sparkle 2.x lays
-  out its windows (specs/updater-ui.md, "外观"), so a picture is what the system draws on
+  out its windows (specs/updater-ui.md, "外观"). With `DAZZLE_PREVIEW_ACCENT`, the macOS
+  progress indicator draws its track and fill in the same space. The default shows AppKit on
   this macOS release — compare it with Sparkle's windows, not with the prototype's tokens.
   The window around them (title bar, traffic lights, shadow, corners) is the real NSWindow,
   which a command-line tool still gets.

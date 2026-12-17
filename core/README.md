@@ -55,9 +55,16 @@ the same round, in the platform's own windows, with the same source and public k
 configured on `Updater` ([spec](../specs/updater-ui.md)).
 
 ```cpp
-dazzle_updater::UpdaterUI::GetInstance().CheckForUpdatesInBackground();  // after start-up
-dazzle_updater::UpdaterUI::GetInstance().CheckForUpdates();              // "Check for Updates…"
+auto& ui = dazzle_updater::UpdaterUI::GetInstance();
+ui.SetAccentColor("#7C3AED");        // optional, also works while a window is open
+ui.CheckForUpdatesInBackground();    // after start-up
+ui.CheckForUpdates();                // "Check for Updates…"
 ```
+
+The accent applies to the update windows only. Use a six-digit sRGB colour (`#RRGGBB`)
+or call `ui.SetAccentColor("")` to restore the platform theme. Invalid values leave the
+setting unchanged. Open windows update in place. The accent covers
+default buttons, check boxes, links and progress bars, including indeterminate progress.
 
 ## Examples
 

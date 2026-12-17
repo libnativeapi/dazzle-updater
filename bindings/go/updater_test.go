@@ -166,14 +166,20 @@ func TestUpdaterUIConfiguration(t *testing.T) {
 	}
 	// These settings are in-memory; do not change the user's persisted preferences
 	// or open native windows from a Go test process without a UI event loop.
-	name, allowed := ui.AppName(), ui.IsAutomaticDownloadsAllowed()
+	name, accent, allowed := ui.AppName(), ui.AccentColor(), ui.IsAutomaticDownloadsAllowed()
 	t.Cleanup(func() {
 		ui.SetAppName(name)
+		ui.SetAccentColor(accent)
 		ui.SetAutomaticDownloadsAllowed(allowed)
 	})
 	ui.SetAppName("示例 Go App")
 	if ui.AppName() != "示例 Go App" || ui.IsVisible() {
 		t.Fatal("UI name or visibility did not round-trip")
+	}
+	ui.SetAccentColor("#7C3AED")
+	ui.SetAccentColor("invalid")
+	if ui.AccentColor() != "#7C3AED" {
+		t.Fatal("invalid accent replaced the configured colour")
 	}
 	ui.SetAutomaticDownloadsAllowed(false)
 	if ui.IsAutomaticDownloadsAllowed() || ui.IsAutomaticDownloadsEnabled() {

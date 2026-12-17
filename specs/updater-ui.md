@@ -19,7 +19,7 @@
 例如后台检查发现更新时改用系统通知（macOS 通知中心、Windows toast），而不必改名。
 
 **暂不包含**（后续再设计）：系统通知、定时自动检查的调度、"退出时安装"、匿名系统信息上报、
-自定义文案和配色、自定义窗口内容、移动端界面。
+自定义文案、自定义窗口内容、移动端界面。
 
 **不做**：独立的"正在解压"阶段。Sparkle 在下载后先解压再进入 Ready；dazzle updater 的签名校验在
 `DownloadUpdate()` 里完成，macOS 的解压发生在 `InstallUpdate()` 里（见 [updater.md](updater.md)），
@@ -53,6 +53,10 @@ class UpdaterUI {
   void SetAppName(const std::string& name);
   std::string GetAppName() const;
 
+  // 更新窗口的主题色。传入 #RRGGBB，空字符串恢复平台默认值。
+  void SetAccentColor(const std::string& color);
+  std::string GetAccentColor() const;
+
   // 用户是否同意自动检查更新：为 false 时 CheckForUpdatesInBackground() 什么都不做。
   // 用户在询问窗口里的回答、应用在自己的设置界面里的修改都落到这里；调用过 Set 就不再询问。
   void SetAutomaticChecksEnabled(bool enabled);
@@ -82,6 +86,25 @@ class UpdaterUI {
   照常返回 false，但两个窗口的实现、平台偏好存储、Markdown 渲染和 md4c 都不参与编译，AppKit /
   Direct2D 这些系统 UI 框架也不链接。源码里没有一处 `#ifdef`：这个选项只决定 CMake 编哪个文件
   （见"实现分层"），所以两种构建的 ABI 相同，应用和 binding 换一种构建方式照样链接和运行。
+
+## 主题色
+
+应用可随时调用 `UpdaterUI::GetInstance().SetAccentColor("#7C3AED")`，为内置窗口指定强调色。
+颜色为 sRGB，必须包含 `#` 和六位十六进制数字，大小写均可。无效输入保留原值，传入空字符串恢复平台配色。
+`GetAccentColor()` 返回设置的原值，跟随平台时返回空字符串（C ABI 返回 `NULL`）。
+
+主题色只在当前进程中生效，不写入用户偏好，`ResetPreferences()` 也不会清除它。已有窗口时，
+状态机将新颜色交给后端，在 UI 线程上原地更新控件。切换主题色或恢复默认值都不重新检查更新、不激活
+窗口，保留下载进度、焦点、更新说明的滚动位置和文本选区。后续窗口使用最新的设置。
+
+- macOS 通过 AppKit 的 `bezelColor` 设置默认按钮和复选框，并设置更新说明链接的颜色。
+  设置主题色后，进度条由 `NSProgressIndicator` 子类绘制，保留系统控件的无障碍语义。下载进度和
+  下载完成时的填充使用主题色，检查、安装和未知大小的下载使用同色的往返动画。启用“减少动态效果”
+  时，色块停在轨道中间。清空主题色后恢复系统进度条。
+- Windows 只覆盖更新窗口内的 WinUI 3 资源，作用于默认按钮、选中的复选框、进度条和链接。
+  高对比度模式下沿用系统配色。
+- Linux 只为更新窗口设置 GTK 样式，作用于默认按钮、选中的复选框、进度条和链接。
+  在 Omarchy 下保留主题的按钮样式与布局，覆盖其强调色和已开启的开关滑块颜色。
 
 ## 用户偏好
 
@@ -291,13 +314,16 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
 
 ## 外观
 
-- macOS：**1:1 复刻 Sparkle 2.x 的三个窗口**。窗口是标准 `NSWindow`，窗口内全部是 AppKit 自己的控件
-  （`NSButton` 圆角按钮、small 尺寸的勾选框、bar 风格的 `NSProgressIndicator`、`NSBox` 包着只读
-  `NSTextView`），字体、颜色、尺寸都取系统值，dazzle updater 不画任何一个控件，所以每一代 macOS 上它们
-  都和 Sparkle 的窗口长得一样——系统怎么画 Sparkle 的，就怎么画这里的。Sparkle 用 Auto Layout 排版，
+- macOS 的三个窗口沿用 Sparkle 2.x 的布局。窗口是标准 `NSWindow`，窗口内全部是 AppKit 自己的控件
+  （`NSButton` 操作按钮、small 尺寸的勾选框、bar 风格的 `NSProgressIndicator`、`NSBox` 包着只读
+  `NSTextView`），字体、颜色、尺寸默认取系统值。仅在指定主题色时自绘进度条（见“主题色”）。
+  Sparkle 用 Auto Layout 排版，
   这里按同样的常量手工排在**对齐矩形**（Auto Layout 约束的就是对齐矩形）上，于是 Sparkle 某条约束里
   的数字在这里含义不变（`platform/macos/updater_ui_backend_macos.mm`）。原型 `prototype/` 里的 macOS
   自绘 token 不再约束 macOS 实现，只作设计参考。
+  - 用 macOS 26 或更新的 SDK 构建时，在 macOS 26 及以上的三个窗口中，操作按钮使用 AppKit 的
+    Liquid Glass 样式（`NSBezelStyleGlass`）。默认操作突出显示并跟随主题色，其余操作保持中性。
+    旧系统或旧 SDK 保留标准圆角按钮。勾选框和更新说明链接保持原有样式。
   - 字体与颜色：窗口标题行 `systemBold`（13 pt 粗体）、其下说明 `smallSystem`（11 pt）、状态文字
     `monospacedDigitSystemFont` 13 pt，均为 `controlTextColor`；错误详情（dazzle updater 自己的）用
     11 pt `secondaryLabelColor`、可选中。窗口与说明框背景是系统的 `windowBackgroundColor` /
@@ -305,7 +331,8 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     跳过/取消）带 `\033`，Esc 等同于按它。应用图标取 `[NSApp applicationIconImage]`。
   - **UpdateAvailableWindow** = `Sparkle/SUUpdateAlert.xib`：`Titled | Closable | Miniaturizable |
     Resizable`，标题栏透明、标题隐藏（留给窗口列表与无障碍）、可按背景拖动；内容 532 × 370，最小
-    462 × 150。一个竖向 stack（默认间距 8，标题行之后与说明框之后各 12）：标题行 64 高——图标 64 在
+    462 × 150。按钮行较宽时，按按钮实测宽度、间距和两侧边距提高最小宽度，避免缩放时重叠。
+    一个竖向 stack（默认间距 8，标题行之后与说明框之后各 12）：标题行 64 高——图标 64 在
     左边 20 处，标题与说明组成的块以图标为中心垂直居中、从 92 起、右边距 20、两行相距 8；说明框左右
     各 20，吃掉其余高度且不低于 200；勾选框一行紧贴左边距 20；按钮行：跳过此版本靠左、另两个靠右、
     底边距 20、相距 12，稍后提醒与安装按钮等宽、安装按钮不窄于 120、跳过按钮不窄于安装按钮；
@@ -361,7 +388,7 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
       即使内容已经延伸进标题栏，所以按第一次得到的客户区校正一次。
       Permission 用**无标题栏的独立窗口**（无关闭按钮、Esc = 不检查、不画标题）。
     - 关闭按钮经 `AppWindow.Closing` 取消后报给状态机（Installing 时不报，窗口关不掉）；Esc 同关闭，
-      回车按默认按钮；默认按钮用 WinUI 的 `AccentButtonStyle`，颜色取宿主合并的主题资源，
+      回车按默认按钮；默认按钮用 WinUI 的 `AccentButtonStyle`，颜色默认取宿主合并的主题资源，
       深色时标题栏按钮的颜色一并设置。更新说明与其它平台一样经 md4c 渲染进 `RichTextBlock`，
       只有 http/https/mailto 成为链接。应用图标取主程序的第一个图标资源，没有时用系统的通用图标。
     - **宿主要声明 DPI 感知**（`app.manifest` 的 `PerMonitorV2`，WinUI 3 模板自带）：否则整个进程按
@@ -377,7 +404,7 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     与 `set_deletable(FALSE)`），用户必须回答，Esc 等同"不检查"。
   - 标题栏是 GTK 的客户端装饰：状态窗口显示标题，Available 与 Permission 只把标题留给窗口列表
     （与原型一致，标题区留空），拖动、缩放与按钮都由系统给。
-  - 强调色与按钮风格取主题：默认按钮加 `suggested-action`、同时**把键盘焦点给它**
+  - 强调色与按钮风格默认取主题：默认按钮加 `suggested-action`、同时**把键盘焦点给它**
     （`gtk_widget_grab_focus()`）——GTK 默认把焦点给第一个可聚焦的控件，不这样做的话回车会按到
     "以后再说"，而不是默认按钮；回车由 `gtk_window_set_default_widget()` 承接，Esc 由窗口的按键
     控制器转成"以后再说/取消"。

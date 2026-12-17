@@ -1,5 +1,6 @@
 #include "../../foundation/updater_ui_backend.h"
 #include "../../markdown/markdown.h"
+#include "../../updater_ui_color.h"
 #include "../../updater_ui_state.h"
 
 #import <AppKit/AppKit.h>
@@ -11,10 +12,8 @@
 // AppKit's own controls and laid out exactly as Sparkle 2.x lays out its windows
 // (../../specs/updater-ui.md, "外观"): SUUpdateAlert.xib for the update window,
 // SUStatusController.m for the status window, SUUpdatePermissionPrompt.xib for the
-// question. Nothing in here is drawn by the module — the push buttons, the check box,
-// the progress bar, the box around the release notes and the text in it are the system's,
-// which is what makes the windows look like Sparkle's on every macOS release: the system
-// draws them the way it draws Sparkle's.
+// question. AppKit draws the controls. Only an explicit accent opts the progress bar
+// into custom drawing, since NSProgressIndicator has no per-control colour.
 //
 // Sparkle lays its windows out with Auto Layout. The same metrics are applied here by
 // hand, on alignment rectangles (what Auto Layout constrains), so a constant from one of
@@ -26,7 +25,7 @@
 // each entry point copies what it needs and posts a block. Blocks run in the order they
 // were posted, so the states arrive in the order the state machine drew them.
 //
-// The backend never reports an event from inside Draw/Hide/BringToFront/QuitApplication
+// The backend never reports an event from inside backend methods
 // (the state machine holds its lock there): a close we asked for is made silent, and the
 // user's own gestures arrive later, on the main thread.
 
@@ -101,8 +100,11 @@ NSTextField* g_detail = nil;
 NSTextField* g_status = nil;
 NSProgressIndicator* g_progress = nil;
 NSButton* g_checkbox = nil;
+NSButton* g_default_button = nil;
+NSButton* g_notes_link = nil;
+NSTextView* g_notes_view = nil;
+NSDictionary* g_default_link_attributes = nil;
 NSString* g_notes_url = nil;               // the "View Release Notes" link's target
-CGFloat g_available_min_height = kAvailableMinHeight;  // the rows around the notes, plus 200
 BOOL g_ignoring_close = NO;                // a close we asked for is not the user's
 std::function<void(const UiEvent&)> g_sink;
 
@@ -120,12 +122,28 @@ NSString* ToNSString(const std::string& value) {
   return [NSString stringWithUTF8String:value.c_str()];
 }
 
+NSColor* AccentColor(const std::string& hex) {
+  using dazzle_updater::internal::HexChannel;
+  if (hex.empty()) {
+    return nil;
+  }
+  return [NSColor colorWithSRGBRed:HexChannel(hex, 0) / 255.0
+                             green:HexChannel(hex, 1) / 255.0
+                              blue:HexChannel(hex, 2) / 255.0
+                             alpha:1];
+}
+
 void ForgetViews() {
+  [g_progress stopAnimation:nil];
   g_heading = nil;
   g_detail = nil;
   g_status = nil;
   g_progress = nil;
   g_checkbox = nil;
+  g_default_button = nil;
+  g_notes_link = nil;
+  g_notes_view = nil;
+  g_default_link_attributes = nil;
   g_notes_url = nil;
 }
 
@@ -181,6 +199,72 @@ void ForgetViews() {
 - (BOOL)isFlipped {
   return YES;
 }
+@end
+
+/// Retain AppKit's bar metrics and accessibility values. Only the drawing and the
+/// indeterminate animation are specific to the configured colour.
+@interface DazzleUpdaterAccentProgress : NSProgressIndicator
+@property(nonatomic, strong) NSColor* accent;
+@end
+
+@implementation DazzleUpdaterAccentProgress {
+  NSTimer* _timer;
+}
+
+- (BOOL)wantsUpdateLayer {
+  return NO;
+}
+
+- (void)startAnimation:(id)sender {
+  self.needsDisplay = YES;
+  if (!self.indeterminate || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    [self stopAnimation:sender];
+    return;
+  }
+  if (_timer != nil) {
+    return;
+  }
+  __weak DazzleUpdaterAccentProgress* bar = self;
+  _timer = [NSTimer timerWithTimeInterval:1.0 / 30 repeats:YES block:^(NSTimer* timer) {
+    bar.needsDisplay = YES;
+  }];
+  [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)stopAnimation:(id)sender {
+  [_timer invalidate];
+  _timer = nil;
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+  // The bar's alignment rectangle also includes the space above and below its track.
+  NSRect track = [self alignmentRectForFrame:self.bounds];
+  track = NSInsetRect(track, 0, MAX(0, (NSHeight(track) - 8) / 2));
+  const CGFloat radius = NSHeight(track) / 2;
+  NSBezierPath* outline = [NSBezierPath bezierPathWithRoundedRect:track
+                                                         xRadius:radius yRadius:radius];
+  [[NSColor.labelColor colorWithAlphaComponent:0.07] setFill];
+  [outline fill];
+  [outline addClip];
+  [[NSColor.labelColor colorWithAlphaComponent:0.08] setStroke];
+  [outline stroke];
+
+  NSRect fill = track;
+  if (self.indeterminate) {
+    fill.size.width /= 3;
+    // Ease in and out at both ends. With Reduce Motion, hold the segment centred.
+    const double phase = _timer ? std::sin(NSProcessInfo.processInfo.systemUptime * 4) : 0;
+    fill.origin.x += (NSWidth(track) - NSWidth(fill)) * (1 + phase) / 2;
+  } else {
+    fill.size.width *= self.doubleValue;
+    if (self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft) {
+      fill.origin.x = NSMaxX(track) - NSWidth(fill);
+    }
+  }
+  [self.accent setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:fill xRadius:radius yRadius:radius] fill];
+}
+
 @end
 
 namespace {
@@ -276,19 +360,20 @@ NSImageView* MakeAppIcon() {
   return view;
 }
 
-/// A push button as Sparkle's xibs declare them: bezel "rounded", the system font, and
-/// the return key on the default one — which is also what makes AppKit draw it in the
-/// accent colour. `large` is what Sparkle gives the update and status windows' buttons
-/// on macOS 26 (SUUpdateAlert.m, SUStatusController.m); the permission prompt keeps
-/// the regular size.
+/// All three windows use AppKit's glass action buttons on macOS 26 and later.
+/// The permission prompt keeps its regular size. Only the default action is tinted.
 NSButton* MakePushButton(const UiButton& button, id target, bool large) {
   NSButton* view = [NSButton buttonWithTitle:ToNSString(button.label)
                                       target:target
                                       action:@selector(controlPressed:)];
   view.bezelStyle = NSBezelStyleRounded;
   view.tag = static_cast<NSInteger>(button.event);
-  if (large) {
-    if (@available(macOS 26.0, *)) {
+  if (@available(macOS 26.0, *)) {
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    view.bezelStyle = NSBezelStyleGlass;
+    view.tintProminence = button.is_default ? NSTintProminencePrimary : NSTintProminenceNone;
+#endif
+    if (large) {
       view.controlSize = NSControlSizeLarge;
     }
   }
@@ -312,12 +397,18 @@ NSButton* MakeCheckbox(const UiCheckbox& checkbox, id target) {
   return view;
 }
 
-/// The bar-style NSProgressIndicator of SUStatusController, animated on its own thread.
-NSProgressIndicator* MakeProgress(const UiProgress& progress) {
-  NSProgressIndicator* view = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
+NSProgressIndicator* MakeProgress(const UiProgress& progress, NSColor* accent) {
+  NSProgressIndicator* view;
+  if (accent != nil) {
+    DazzleUpdaterAccentProgress* bar = [[DazzleUpdaterAccentProgress alloc] initWithFrame:NSZeroRect];
+    bar.accent = accent;
+    view = bar;
+  } else {
+    view = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
+    view.usesThreadedAnimation = YES;
+  }
   view.style = NSProgressIndicatorStyleBar;
   view.wantsLayer = YES;
-  view.usesThreadedAnimation = YES;
   view.minValue = 0;
   view.maxValue = 1;
   view.indeterminate = !progress.determinate;
@@ -659,6 +750,8 @@ NSView* MakeNotesBox(const UiContent& content, id target) {
   text_view.drawsBackground = NO;
   text_view.usesAdaptiveColorMappingForDarkAppearance = YES;
   text_view.delegate = target;  // clickedOnLink: opens the system browser
+  g_notes_view = text_view;
+  g_default_link_attributes = text_view.linkTextAttributes;
   [text_view.textStorage setAttributedString:NotesAttributedString(content)];
 
   scroll.documentView = text_view;
@@ -722,7 +815,11 @@ CGFloat MeasureHeading(const UiContent& content, CGFloat width) {
 NSArray<NSButton*>* MakeButtons(const UiContent& content, bool large) {
   NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
   for (const UiButton& button : content.buttons) {
-    [buttons addObject:MakePushButton(button, Delegate(), large)];
+    NSButton* view = MakePushButton(button, Delegate(), large);
+    if (button.is_default) {
+      g_default_button = view;
+    }
+    [buttons addObject:view];
   }
   return buttons;
 }
@@ -770,8 +867,32 @@ CGFloat ButtonsHeight(NSArray<NSButton*>* buttons) {
 /// as Install Update and Install Update at least 120. With notes the window is 532 × 370
 /// and resizes, the box taking what the rows around it leave (never under 200); without
 /// them the window is as tall as its rows.
-NSView* MakeAvailableView(const UiContent& content, NSSize* size_out) {
-  const CGFloat width = kAvailableWidth;
+NSView* MakeAvailableView(const UiContent& content, NSSize* size_out, NSSize* minimum) {
+  // Measure the action row first. With "Install and Relaunch" three equally wide
+  // glass buttons can exceed the usual minimum window width.
+  NSArray<NSButton*>* buttons = MakeButtons(content, true);
+  GiveEscapeKey(buttons);
+  if ([buttons count] >= 2) {
+    NSButton* secondary = [buttons objectAtIndex:[buttons count] - 2];
+    NSButton* primary = [buttons lastObject];
+    const CGFloat paired = MAX(kDefaultButtonMinWidth,
+                               MAX(AlignmentSize(secondary).width, AlignmentSize(primary).width));
+    SetAlignedWidth(secondary, paired);
+    SetAlignedWidth(primary, paired);
+    if ([buttons count] >= 3) {
+      NSButton* skip = [buttons firstObject];  // never narrower than Install Update
+      SetAlignedWidth(skip, MAX(AlignmentSize(skip).width, paired));
+    }
+  }
+  CGFloat row_width = 2 * kMargin;
+  for (NSButton* button in buttons) {
+    row_width += AlignmentSize(button).width;
+  }
+  if (buttons.count > 1) {
+    row_width += (buttons.count - 1) * kButtonGap;
+  }
+  minimum->width = MAX(kAvailableMinWidth, ceil(row_width));
+  const CGFloat width = MAX(kAvailableWidth, minimum->width);
   const CGFloat text_x = kMargin + kIconSize + kIconGap;
   const CGFloat text_width = width - text_x - kMargin;
 
@@ -789,22 +910,7 @@ NSView* MakeAvailableView(const UiContent& content, NSSize* size_out) {
                NSViewWidthSizable | NSViewMaxYMargin, nullptr, nullptr);
   CGFloat y = row_height + kGroupGap;
 
-  // The rows under the box are measured first: the box gets what they leave. The
-  // buttons are large on macOS 26, as SUUpdateAlert.m makes them there.
-  NSArray<NSButton*>* buttons = MakeButtons(content, true);
-  GiveEscapeKey(buttons);
-  if ([buttons count] >= 2) {
-    NSButton* secondary = [buttons objectAtIndex:[buttons count] - 2];
-    NSButton* primary = [buttons lastObject];
-    const CGFloat paired = MAX(kDefaultButtonMinWidth,
-                               MAX(AlignmentSize(secondary).width, AlignmentSize(primary).width));
-    SetAlignedWidth(secondary, paired);
-    SetAlignedWidth(primary, paired);
-    if ([buttons count] >= 3) {
-      NSButton* skip = [buttons firstObject];  // never narrower than Install Update
-      SetAlignedWidth(skip, MAX(AlignmentSize(skip).width, paired));
-    }
-  }
+  // The notes box gets the space left by the rows around it.
   const CGFloat buttons_height = ButtonsHeight(buttons);
   NSButton* checkbox = content.checkbox.visible ? MakeCheckbox(content.checkbox, Delegate()) : nil;
   const CGFloat checkbox_height = checkbox != nil ? AlignmentSize(checkbox).height : 0;
@@ -819,7 +925,7 @@ NSView* MakeAvailableView(const UiContent& content, NSSize* size_out) {
   if (!content.notes_markdown.empty()) {
     const CGFloat notes_height = MAX(kNotesMinHeight, kAvailableHeight - y - below);
     // SUUpdateAlert.xib: the box may shrink to 200 (priority 999), nothing else gives.
-    g_available_min_height = MAX(kAvailableMinHeight, y + kNotesMinHeight + below);
+    minimum->height = MAX(kAvailableMinHeight, y + kNotesMinHeight + below);
     NSView* notes = MakeNotesBox(content, Delegate());
     PlaceAligned(notes, NSMakeRect(kMargin, y, width - 2 * kMargin, notes_height),
                  NSViewWidthSizable | NSViewHeightSizable);
@@ -829,6 +935,7 @@ NSView* MakeAvailableView(const UiContent& content, NSSize* size_out) {
     // dazzle updater's own: a link where Sparkle would show nothing, in the text column.
     NSButton* link = [[NSButton alloc] initWithFrame:NSZeroRect];
     link.bordered = NO;
+    g_notes_link = link;
     link.attributedTitle = [[NSAttributedString alloc]
         initWithString:ToNSString(content.notes_link_label)
             attributes:@{NSForegroundColorAttributeName : [NSColor linkColor],
@@ -900,8 +1007,11 @@ NSView* MakeStatusView(const UiContent& content, NSSize* size_out) {
   if (content.progress.visible) {
     NSTextField* heading = MakeLabel(ToNSString(content.heading), HeadingFont(), TextColor(), true);
     const CGFloat heading_height = TextHeight(heading, text_width);
-    NSProgressIndicator* progress = MakeProgress(content.progress);
-    const CGFloat progress_height = AlignmentSize(progress).height;
+    NSProgressIndicator* progress = MakeProgress(content.progress, AccentColor(content.accent_color));
+    // Overriding drawRect changes AppKit's alignment insets. Its fitting height
+    // still reserves the same space as the native bar.
+    const CGFloat progress_height = content.accent_color.empty() ? AlignmentSize(progress).height
+                                                                : progress.fittingSize.height;
     const CGFloat block_height = heading_height + kTextGap + progress_height;
     const CGFloat block_top = icon_center - block_height / 2;
     PlaceAligned(heading, NSMakeRect(text_x, block_top, text_width, heading_height),
@@ -1017,6 +1127,47 @@ NSView* MakePermissionView(const UiContent& content, NSSize* size_out) {
   return root;
 }
 
+/// Colour changes must not replace the content view or make the window key. In
+/// particular the colour panel can be tracking a drag while the notes are scrolled.
+void ApplyAccentOnMain(NSColor* accent) {
+  g_default_button.bezelColor = accent;
+  g_checkbox.bezelColor = accent;
+  if (g_notes_view != nil) {
+    NSMutableDictionary* attributes = [g_default_link_attributes mutableCopy];
+    if (accent != nil) {
+      attributes[NSForegroundColorAttributeName] = accent;
+    }
+    g_notes_view.linkTextAttributes = attributes;
+    [g_notes_view.layoutManager
+        invalidateDisplayForCharacterRange:NSMakeRange(0, g_notes_view.string.length)];
+  }
+  if (g_notes_link != nil) {
+    g_notes_link.attributedTitle = [[NSAttributedString alloc]
+        initWithString:g_notes_link.title
+            attributes:@{NSForegroundColorAttributeName : accent ?: [NSColor linkColor],
+                         NSFontAttributeName : DetailFont()}];
+  }
+  if (g_progress == nil) {
+    return;
+  }
+  const bool custom = [g_progress isKindOfClass:[DazzleUpdaterAccentProgress class]];
+  if (custom && accent != nil) {
+    ((DazzleUpdaterAccentProgress*)g_progress).accent = accent;
+    g_progress.needsDisplay = YES;
+  } else if (custom != (accent != nil)) {
+    // Only switching between AppKit and the custom bar needs a different control.
+    UiProgress progress;
+    progress.determinate = !g_progress.indeterminate;
+    progress.fraction = g_progress.doubleValue;
+    NSProgressIndicator* replacement = MakeProgress(progress, accent);
+    PlaceAligned(replacement, [g_progress alignmentRectForFrame:g_progress.frame],
+                 g_progress.autoresizingMask);
+    [g_progress stopAnimation:nil];
+    [g_progress.superview replaceSubview:g_progress with:replacement];
+    g_progress = replacement;
+  }
+}
+
 void ActivateApplication() {
   if (@available(macOS 14.0, *)) {
     [NSApp activate];
@@ -1058,10 +1209,11 @@ void DrawOnMain(const UiContent& content) {
 
   ForgetViews();
   NSSize size = NSMakeSize(kStatusWidth, kStatusMinHeight);
+  NSSize minimum = NSMakeSize(kAvailableMinWidth, kAvailableMinHeight);
   NSView* root = nil;
   switch (content.window) {
     case UiWindow::kUpdateAvailable:
-      root = MakeAvailableView(content, &size);
+      root = MakeAvailableView(content, &size, &minimum);
       break;
     case UiWindow::kUpdatePermission:
       root = MakePermissionView(content, &size);
@@ -1072,10 +1224,16 @@ void DrawOnMain(const UiContent& content) {
       break;
   }
 
+  if (!content.accent_color.empty()) {
+    ApplyAccentOnMain(AccentColor(content.accent_color));
+  }
   g_window_kind = content.window;
   g_state = content.state;
 
   if (same_window) {
+    if (content.resizable) {
+      [g_window setContentMinSize:minimum];
+    }
     [g_window setContentSize:size];
     g_window.contentView = root;
     [g_window makeKeyAndOrderFront:nil];
@@ -1123,7 +1281,7 @@ void DrawOnMain(const UiContent& content) {
   window.contentView = root;
   [window setContentSize:size];
   if (content.resizable) {
-    [window setContentMinSize:NSMakeSize(kAvailableMinWidth, g_available_min_height)];
+    [window setContentMinSize:minimum];
   }
   if (have_window) {
     const NSSize frame_size = window.frame.size;
@@ -1173,6 +1331,13 @@ class MacUiBackend final : public UiBackend {
     const UiContent copy = content;
     dispatch_async(dispatch_get_main_queue(), ^{
       DrawOnMain(copy);
+    });
+  }
+
+  void UpdateAccentColor(const std::string& color) override {
+    const std::string copy = color;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      ApplyAccentOnMain(AccentColor(copy));
     });
   }
 

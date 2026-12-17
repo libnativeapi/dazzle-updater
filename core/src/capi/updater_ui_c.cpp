@@ -52,6 +52,23 @@ char* dazzle_updater_ui_get_app_name(void) {
   }
 }
 
+void dazzle_updater_ui_set_accent_color(const char* color) {
+  try {
+    dazzle_updater::UpdaterUI::GetInstance().SetAccentColor(std::string(color ? color : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_set_accent_color");
+  }
+}
+
+char* dazzle_updater_ui_get_accent_color(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::UpdaterUI::GetInstance().GetAccentColor());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_get_accent_color");
+    return nullptr;
+  }
+}
+
 void dazzle_updater_ui_set_automatic_checks_enabled(bool enabled) {
   try {
     dazzle_updater::UpdaterUI::GetInstance().SetAutomaticChecksEnabled(enabled);

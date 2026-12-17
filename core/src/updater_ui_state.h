@@ -88,6 +88,7 @@ struct UiContent {
   UiState state = UiState::kChecking;
   UiWindow window = UiWindow::kNone;
 
+  std::string accent_color;  // #RRGGBB, or empty for the platform theme
   std::string window_title;
   std::string heading;        // the bold line
   std::string detail;         // the small line under it
@@ -122,7 +123,7 @@ inline bool IsUpdateWindow(UiWindow window) {
 /// Every method is called from any thread and must return immediately: an
 /// implementation marshals to its own UI thread (the main thread on macOS, a thread of
 /// the module's own on Windows). An implementation must never call the event sink from
-/// inside Draw/Hide/BringToFront/QuitApplication; those calls happen while the state
+/// inside backend methods; those calls happen while the state
 /// machine holds its lock.
 class UiBackend {
  public:
@@ -138,6 +139,10 @@ class UiBackend {
   /// then closes the old one, so the change looks like an in-place replacement. Two
   /// contents of the same window update it instead of rebuilding it.
   virtual void Draw(const UiContent& content) = 0;
+
+  /// Recolour the current controls in place, ordered with Draw and Hide. Leave focus,
+  /// scroll position and progress alone, and never open a window for a colour change.
+  virtual void UpdateAccentColor(const std::string& color) = 0;
 
   /// Closes the window on screen, if any.
   virtual void Hide() = 0;

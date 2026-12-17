@@ -27,7 +27,7 @@
 // the worker keeps the progress bar current instead of blocking on the download.
 //
 // The backend is called with the lock held, which is why a backend must never report an
-// event from inside Draw/Hide/BringToFront/QuitApplication (see
+// event from inside backend methods (see
 // foundation/updater_ui_backend.h).
 
 namespace dazzle_updater {
@@ -49,6 +49,9 @@ class UiRunner {
 
   void SetAppName(const std::string& name);
   std::string GetAppName() const;
+
+  void SetAccentColor(const std::string& color);
+  std::string GetAccentColor() const;
 
   void SetAutomaticChecksEnabled(bool enabled);
   bool IsAutomaticChecksEnabled() const;
@@ -108,6 +111,7 @@ class UiRunner {
 
   // Configuration and what the module remembers for the user.
   std::string app_name_;  // "" means the platform's own name
+  std::string accent_color_;
   bool automatic_downloads_allowed_ = true;
   /// Read from the platform's store on first use, then held; `mutable` because the
   /// const getters are the ones that may be the first to ask (see LoadPreferencesLocked).

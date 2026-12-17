@@ -29,5 +29,8 @@ namespace internal {
 void RenderNotesInto(GtkTextBuffer* buffer, const std::string& markdown,
                      std::vector<std::string>* urls, const char* link_color = nullptr);
 
+/// Update the existing tags without replacing text, selection or scroll position.
+void UpdateNotesLinkColor(GtkTextBuffer* buffer, const char* link_color);
+
 }  // namespace internal
 }  // namespace dazzle_updater

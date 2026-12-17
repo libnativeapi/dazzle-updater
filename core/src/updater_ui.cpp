@@ -40,6 +40,10 @@ void UpdaterUI::SetAppName(const std::string& name) { Runner().SetAppName(name);
 
 std::string UpdaterUI::GetAppName() const { return Runner().GetAppName(); }
 
+void UpdaterUI::SetAccentColor(const std::string& color) { Runner().SetAccentColor(color); }
+
+std::string UpdaterUI::GetAccentColor() const { return Runner().GetAccentColor(); }
+
 void UpdaterUI::SetAutomaticChecksEnabled(bool enabled) {
   Runner().SetAutomaticChecksEnabled(enabled);
 }

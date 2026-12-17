@@ -1,4 +1,5 @@
 #include "../../foundation/updater_ui_backend.h"
+#include "../../updater_ui_color.h"
 #include "../../updater_ui_state.h"
 #include "updater_ui_notes_linux.h"
 
@@ -27,7 +28,7 @@
 // gtk_init() (through gtk_application_run()) long before it offers "Check for Updates…",
 // which is why IsAvailable() is false in a process that is not a GTK application at all.
 //
-// The backend never reports an event from inside Draw/Hide/BringToFront/QuitApplication
+// The backend never reports an event from inside backend methods
 // (the state machine holds its lock there): the user's own gestures arrive later, on the
 // main thread.
 //
@@ -37,6 +38,8 @@
 
 namespace {
 
+using dazzle_updater::internal::HexChannel;
+using dazzle_updater::internal::IsHexColor;
 using dazzle_updater::internal::IsUpdateWindow;
 using dazzle_updater::internal::UiButton;
 using dazzle_updater::internal::UiCheckbox;
@@ -95,6 +98,7 @@ struct LinuxWindow {
   GtkWidget* status = nullptr;
   GtkWidget* progress = nullptr;
   GtkWidget* checkbox = nullptr;
+  GtkTextBuffer* notes = nullptr;
   /// The state's default button, which is given the keyboard focus: Return has to press
   /// the bold button, not whichever control GTK happened to focus first.
   GtkWidget* default_button = nullptr;
@@ -180,18 +184,6 @@ struct OmarchyPalette {
   std::string selection;
 };
 
-bool IsHexColor(const std::string& value) {
-  if (value.size() != 7 || value[0] != '#') {
-    return false;
-  }
-  for (size_t index = 1; index < value.size(); ++index) {
-    if (!std::isxdigit(static_cast<unsigned char>(value[index]))) {
-      return false;
-    }
-  }
-  return true;
-}
-
 std::string Trim(const std::string& text) {
   const size_t first = text.find_first_not_of(" \t\r");
   if (first == std::string::npos) {
@@ -255,10 +247,6 @@ std::string PickColor(const std::map<std::string, std::string>& values,
     }
   }
   return "";
-}
-
-int HexChannel(const std::string& hex, size_t index) {
-  return static_cast<int>(std::strtol(hex.substr(1 + 2 * index, 2).c_str(), nullptr, 16));
 }
 
 /// `from` blended `amount` of the way towards `to`, as a hex colour.
@@ -422,13 +410,35 @@ std::string OmarchyStylesheet(const OmarchyPalette& palette) {
   return css;
 }
 
-struct OmarchyStyles {
+/// Override only the updater's accent roles. Keep Omarchy's selected button treatment.
+std::string AccentStylesheet(const std::string& accent, bool omarchy) {
+  const std::string w = "window.dazzle_updater ";
+  std::string css = w + "button.link { color: " + accent + "; }\n";
+  if (omarchy) {
+    return css + w + "switch:checked slider { background-color: " + accent + "; }\n";
+  }
+  const bool black = dazzle_updater::internal::UseBlackOnAccent(accent);
+  const std::string text = black ? "#000000" : "#ffffff";
+  const std::string fill = "{ background-image: none; background-color: " + accent +
+                           "; border-color: " + accent + "; color: " + text + "; }\n";
+  css += w + "button.suggested-action, " + w + "checkbutton check:checked, " +
+         w + "progressbar progress " + fill;
+  css += w + "button.suggested-action:hover { background-color: " +
+         MixHex(accent, black ? "#ffffff" : "#000000", 0.1) + "; }\n";
+  css += w + "button.suggested-action:active { background-color: " +
+         MixHex(accent, black ? "#ffffff" : "#000000", 0.2) + "; }\n";
+  css += w + "*:focus-visible { outline-color: " + accent + "; }\n";
+  return css;
+}
+
+struct WindowStyles {
+  bool omarchy = false;
   GtkCssProvider* provider = nullptr;
   std::string css;   // what the provider holds; "" when the palette is not in use
   std::string link;  // the accent, for the notes' links
 };
 
-OmarchyStyles g_omarchy;
+WindowStyles g_styles;
 
 /// The palette file to read, or "" when the windows stay with the GTK theme.
 std::string OmarchyColorsPath() {
@@ -466,40 +476,47 @@ std::string OmarchyColorsPath() {
 /// Reads the palette whenever a window is drawn — the file is a few hundred bytes, and
 /// omarchy-theme-set replaces the theme directory in place — and touches GTK only when it
 /// changed, so a theme switched while the application runs reaches the next window.
-void EnsureOmarchyStyles() {
+void EnsureWindowStyles(const std::string& accent) {
   OmarchyPalette palette;
   std::string css;
   const std::string path = OmarchyColorsPath();
-  if (!path.empty() && LoadOmarchyPalette(path, &palette)) {
+  g_styles.omarchy = !path.empty() && LoadOmarchyPalette(path, &palette);
+  if (!accent.empty()) {
+    palette.accent = accent;
+  }
+  if (g_styles.omarchy) {
     css = OmarchyStylesheet(palette);
   }
-  if (css == g_omarchy.css) {
+  if (!accent.empty()) {
+    css += AccentStylesheet(accent, g_styles.omarchy);
+  }
+  if (css == g_styles.css) {
     return;
   }
-  g_omarchy.css = css;
-  g_omarchy.link = palette.accent;
-  if (g_omarchy.provider == nullptr) {
+  g_styles.css = css;
+  g_styles.link = palette.accent;
+  if (g_styles.provider == nullptr) {
     if (css.empty()) {
       return;
     }
-    g_omarchy.provider = gtk_css_provider_new();
+    g_styles.provider = gtk_css_provider_new();
     // Above the module's own sheet, which sits at the application priority.
     gtk_style_context_add_provider_for_display(gdk_display_get_default(),
-                                               GTK_STYLE_PROVIDER(g_omarchy.provider),
+                                               GTK_STYLE_PROVIDER(g_styles.provider),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
   }
 #if GTK_CHECK_VERSION(4, 12, 0)
-  gtk_css_provider_load_from_string(g_omarchy.provider, css.c_str());
+  gtk_css_provider_load_from_string(g_styles.provider, css.c_str());
 #else
-  gtk_css_provider_load_from_data(g_omarchy.provider, css.c_str(), -1);
+  gtk_css_provider_load_from_data(g_styles.provider, css.c_str(), -1);
 #endif
 }
 
 /// Whether the windows are dressed from an Omarchy palette right now.
-bool OmarchyActive() { return !g_omarchy.css.empty(); }
+bool OmarchyActive() { return g_styles.omarchy; }
 
 /// The colour the notes draw their links in, or nullptr for GTK's own.
-const char* OmarchyLinkColor() { return g_omarchy.css.empty() ? nullptr : g_omarchy.link.c_str(); }
+const char* NotesLinkColor() { return g_styles.css.empty() ? nullptr : g_styles.link.c_str(); }
 
 /// The application's own icon, as the icon theme knows it: the application id, then the
 /// update icon the desktop themes carry, then a last generic one. The other two platforms
@@ -646,9 +663,9 @@ GtkWidget* MakeNotesBox(const UiContent& content) {
   gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(view), 8);
 
   g_window.notes_urls.clear();
-  dazzle_updater::internal::RenderNotesInto(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)),
-                                    content.notes_markdown, &g_window.notes_urls,
-                                    OmarchyLinkColor());
+  g_window.notes = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+  dazzle_updater::internal::RenderNotesInto(g_window.notes, content.notes_markdown,
+                                          &g_window.notes_urls, NotesLinkColor());
 
   GtkGesture* click = gtk_gesture_click_new();
   gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_PRIMARY);
@@ -994,6 +1011,7 @@ void ForgetWidgets() {
   g_window.status = nullptr;
   g_window.progress = nullptr;
   g_window.checkbox = nullptr;
+  g_window.notes = nullptr;
   g_window.notes_urls.clear();
 }
 
@@ -1047,7 +1065,7 @@ GtkWidget* BuildBody(const UiContent& content) {
 /// Draws `content`; runs on the main thread.
 void DrawOnMain(const UiContent& content) {
   EnsureStyles();
-  EnsureOmarchyStyles();
+  EnsureWindowStyles(content.accent_color);
 
   const bool have_window = g_window.window != nullptr;
   const bool same_window =
@@ -1220,6 +1238,15 @@ class LinuxUiBackend final : public UiBackend {
   void Draw(const UiContent& content) override {
     const UiContent copy = content;
     OnMainThread([copy] { DrawOnMain(copy); });
+  }
+
+  void UpdateAccentColor(const std::string& color) override {
+    OnMainThread([color] {
+      EnsureWindowStyles(color);
+      if (g_window.notes != nullptr) {
+        UpdateNotesLinkColor(g_window.notes, NotesLinkColor());
+      }
+    });
   }
 
   void Hide() override { OnMainThread([] { HideOnMain(); }); }

@@ -2,6 +2,7 @@
 
 #include "../src/foundation/system.h"
 #include "../src/foundation/updater_ui_preferences.h"
+#include "../src/updater_ui_color.h"
 #include "../src/updater_ui_content.h"
 #include "../src/updater_ui_runner.h"
 #include "../src/updater_ui_state.h"
@@ -212,6 +213,16 @@ class RecordingBackend final : public UiBackend {
     drawn_.push_back(content);
   }
 
+  void UpdateAccentColor(const std::string& color) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    accents_.push_back(color);
+  }
+
+  std::vector<std::string> Accents() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return accents_;
+  }
+
   void Hide() override {
     std::lock_guard<std::mutex> lock(mutex_);
     ++hides_;
@@ -303,6 +314,7 @@ class RecordingBackend final : public UiBackend {
  private:
   mutable std::mutex mutex_;
   std::vector<UiContent> drawn_;
+  std::vector<std::string> accents_;
   std::function<void(const UiEvent&)> sink_;
   int hides_ = 0;
   int fronts_ = 0;
@@ -846,4 +858,60 @@ DAZZLE_TEST(updater_ui_the_app_name_defaults_to_the_platform) {
   EXPECT_EQ(fixture.runner->GetAppName(), "Test App");
   fixture.runner->SetAppName("");
   EXPECT_EQ(fixture.runner->GetAppName(), dazzle_updater::AppNameFromPlatform());
+}
+
+DAZZLE_TEST(updater_ui_accent_is_validated_and_independent_of_preferences) {
+  Fixture fixture;
+  EXPECT_EQ(fixture.runner->GetAccentColor(), "");
+  fixture.runner->SetAccentColor("#a3B4c5");
+  fixture.runner->ResetPreferences();
+  for (const auto* invalid : {"#abc", "123456", "#11223344", "#12345g", " #112233", "#abc;{}"}) {
+    fixture.runner->SetAccentColor(invalid);
+    EXPECT_EQ(fixture.runner->GetAccentColor(), "#a3B4c5");
+  }
+  fixture.runner->CheckForUpdatesInBackground();
+  EXPECT_EQ(fixture.backend.Last().accent_color, "#a3B4c5");
+  fixture.backend.Send(UiEventKind::kSecondary);
+  fixture.runner->SetAccentColor("");
+  EXPECT_EQ(fixture.runner->GetAccentColor(), "");
+  fixture.runner->CheckForUpdates();
+  EXPECT_EQ(fixture.Settle().accent_color, "");
+}
+
+DAZZLE_TEST(updater_ui_live_accent_does_not_restart_or_redraw_a_check) {
+  Fixture fixture;
+  fixture.port.GateChecks();
+  fixture.runner->SetAccentColor("#000000");
+  fixture.runner->CheckForUpdates();
+  EXPECT_EQ(fixture.backend.Last().accent_color, "#000000");
+  fixture.runner->SetAccentColor("#ffffff");
+  fixture.runner->SetAccentColor("#ffffff");
+  fixture.runner->SetAccentColor("invalid");
+  EXPECT_EQ(fixture.backend.Accents(), std::vector<std::string>{"#ffffff"});
+  EXPECT_EQ(fixture.backend.Draws(), 1);
+  fixture.port.Release();
+  EXPECT_EQ(fixture.Settle().accent_color, "#ffffff");
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+
+  fixture.runner->SetAccentColor("");
+  EXPECT_EQ(fixture.backend.Accents(), (std::vector<std::string>{"#ffffff", ""}));
+  EXPECT_EQ(fixture.backend.Draws(), 2);
+  EXPECT_EQ(fixture.backend.Fronts(), 0);
+  EXPECT_EQ(fixture.backend.Hides(), 0);
+  fixture.backend.Send(UiEventKind::kPrimary);
+  EXPECT_EQ(fixture.Settle().accent_color, "");
+  EXPECT_EQ(fixture.port.downloads.load(), 1);
+  fixture.backend.Send(UiEventKind::kSecondary);
+  fixture.runner->SetAccentColor("#112233");
+  EXPECT_EQ(fixture.backend.Accents().size(), static_cast<size_t>(2));
+}
+
+DAZZLE_TEST(updater_ui_accent_channels_and_foreground_contrast) {
+  using dazzle_updater::internal::HexChannel;
+  using dazzle_updater::internal::UseBlackOnAccent;
+  EXPECT_EQ(HexChannel("#0aFf80", 0), 10);
+  EXPECT_EQ(HexChannel("#0aFf80", 1), 255);
+  EXPECT_EQ(HexChannel("#0aFf80", 2), 128);
+  EXPECT_TRUE(UseBlackOnAccent("#ffff00"));
+  EXPECT_FALSE(UseBlackOnAccent("#0000ff"));
 }

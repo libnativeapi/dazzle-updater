@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "foundation/system.h"
+#include "updater_ui_color.h"
 #include "updater_ui_content.h"
 #include "updater_ui_strings.h"
 
@@ -69,6 +70,25 @@ void UiRunner::SetAppName(const std::string& name) {
 std::string UiRunner::GetAppName() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return AppNameLocked();
+}
+
+void UiRunner::SetAccentColor(const std::string& color) {
+  if (!color.empty() && !IsHexColor(color)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (accent_color_ == color) {
+    return;
+  }
+  accent_color_ = color;
+  if (visible_) {
+    backend_.UpdateAccentColor(color);
+  }
+}
+
+std::string UiRunner::GetAccentColor() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return accent_color_;
 }
 
 void UiRunner::SetAutomaticChecksEnabled(bool enabled) {
@@ -442,6 +462,7 @@ UiContent UiRunner::ContentLocked(UiState state) const {
   input.state = state;
   input.error_step = error_step_;
   input.app_name = AppNameLocked();
+  input.accent_color = accent_color_;
   input.current_version = port_.GetCurrentVersion();
   input.update_version = port_.GetUpdateVersion();
   input.update_display_version = port_.GetUpdateDisplayVersion();
