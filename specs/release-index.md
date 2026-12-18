@@ -111,7 +111,7 @@ release/asset 被跳过，不导致整个查询失败。
 
 1. **渠道与分发平台取交集**：先按 `channel`（`stable` / `beta` / `dev`）与 `distribution`（`standalone` / `appstore` / `msstore` / `testflight`）精确过滤。未声明 `channel` 的旧索引条目默认属于 `stable`；未声明 `distribution` 与 `distributions` 的旧索引条目默认仅属于 `standalone`。无匹配时不跨渠道、不切换分发平台。
 2. **平台兼容与资源规则**：
-   - 当 `distribution` 为 `standalone` 时，必须在 `assets` 中找到适用于本机且包含有效必填字段（含 `signature`）的安装包：`platform` 等于本机平台，`arch` 等于本机架构或 `universal`（精确架构优先），`minimumSystemVersion` 不高于本机系统版本。`assets` 为空或找不到兼容签名安装包时跳过该版本。
+   - 当 `distribution` 为 `standalone` 时，必须在 `assets` 中找到适用于本机且包含有效必填字段（含 `signature`）的安装包：`platform` 等于本机平台，`arch` 等于本机架构或 `universal`（精确架构优先），`minimumSystemVersion` 不高于本机系统版本，且 `format` 属于当前平台安装器支持的格式集合（macOS / Linux 为 `zip`，Windows 为 `exe` / `msi`）。格式筛选发生在架构偏好与版本排序之前：同版本精确架构格式不支持时会回退到同版本可安装的 `universal` 包；更高版本无受支持格式时会退选较低但仍高于当前版本的可安装包。若所有满足平台、架构和系统版本条件的新版本均因格式不受支持而被排除，查询失败并返回 `unsupported-format` 及包含已排除格式与受支持格式的诊断信息。`assets` 为空或找不到兼容签名安装包时跳过该版本。
    - 当 `distribution` 为商店分发（`appstore` / `msstore` / `testflight`）时，仅当条目显式匹配该分发平台且满足其可选的 `platform`/`platforms`/`arch`/`minimumSystemVersion` 条件时才入选；允许 `assets: []` 或省略，且即使同一版本包含独立安装包也绝不提取下载地址或触发自更新，动作固定为 `open-store`。
 3. 在所有适用条目中，取 `version` 严格大于当前版本的最高者（从 `beta`/`dev` 切回 `stable` 时不会降级）。
 4. 没有这样的 release，即"已是最新"。

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // Internal interface between Updater and the data sources. It is not listed in
 // API_HEADERS, so codegen ignores it and it reaches no binding; applications cannot
@@ -47,6 +48,9 @@ struct UpdateQuery {
   std::string system_version;               ///< e.g. "14.5" on macOS, "10.0.22631" on Windows.
   std::string channel = "stable";           ///< "stable", "beta" or "dev".
   std::string distribution = "standalone";  ///< "standalone", "appstore", "msstore" or "testflight".
+  /// Package formats the running platform's installer can apply (lowercase, e.g. {"zip"}
+  /// on macOS/Linux, {"exe", "msi"} on Windows).
+  std::vector<std::string> supported_formats;
 };
 
 /**

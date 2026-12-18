@@ -3,6 +3,7 @@
 #include "../src/release_index_parse.h"
 
 #include <string>
+#include <vector>
 
 using dazzle_updater::ParseReleaseIndex;
 using dazzle_updater::Release;
@@ -18,10 +19,21 @@ struct Outcome {
   Release release;
 };
 
-Outcome Run(const std::string& document, const std::string& current_version = "1.0.0",
-            const std::string& platform = "macos", const std::string& arch = "arm64",
-            const std::string& system_version = "14.5", const std::string& channel = "stable",
-            const std::string& distribution = "standalone") {
+std::vector<std::string> DefaultFormatsFor(const std::string& platform) {
+  if (platform == "windows") {
+    return {"exe", "msi"};
+  }
+  if (platform == "macos" || platform == "linux") {
+    return {"zip"};
+  }
+  return {};
+}
+
+Outcome RunWithFormats(const std::string& document, const std::string& current_version,
+                       const std::string& platform, const std::string& arch,
+                       const std::string& system_version, const std::string& channel,
+                       const std::string& distribution,
+                       const std::vector<std::string>& supported_formats) {
   UpdateQuery query;
   query.current_version = current_version;
   query.platform = platform;
@@ -29,10 +41,19 @@ Outcome Run(const std::string& document, const std::string& current_version = "1
   query.system_version = system_version;
   query.channel = channel;
   query.distribution = distribution;
+  query.supported_formats = supported_formats;
   Outcome outcome;
   outcome.ok = ParseReleaseIndex(document, query, &outcome.release, &outcome.found, &outcome.error,
                                  &outcome.error_code);
   return outcome;
+}
+
+Outcome Run(const std::string& document, const std::string& current_version = "1.0.0",
+            const std::string& platform = "macos", const std::string& arch = "arm64",
+            const std::string& system_version = "14.5", const std::string& channel = "stable",
+            const std::string& distribution = "standalone") {
+  return RunWithFormats(document, current_version, platform, arch, system_version, channel,
+                        distribution, DefaultFormatsFor(platform));
 }
 
 /// Two releases: 1.4.0 has a Windows, a universal and an arm64 mac asset; 1.5.0 needs
@@ -327,4 +348,86 @@ DAZZLE_TEST(release_index_rejects_invalid_channel_or_distribution) {
   const Outcome bad_dist = Run(kTwoReleases, "1.0.0", "macos", "arm64", "14.5", "stable", "dmg");
   EXPECT_FALSE(bad_dist.ok);
   EXPECT_EQ(bad_dist.error_code, std::string("invalid-distribution"));
+}
+
+DAZZLE_TEST(release_index_skips_higher_version_with_unsupported_format) {
+  const char* const document = R"json({
+    "schema": 1,
+    "releases": [
+      {
+        "version": "1.5.0",
+        "assets": [
+          {"platform": "macos", "arch": "arm64", "url": "https://example.com/1.5.0.zip",
+           "format": "ZIP", "signature": "c2lnMTU="}
+        ]
+      },
+      {
+        "version": "2.0.0",
+        "assets": [
+          {"platform": "macos", "arch": "arm64", "url": "https://example.com/2.0.0.dmg",
+           "format": "dmg", "signature": "c2lnMjA="}
+        ]
+      }
+    ]
+  })json";
+  const Outcome outcome = Run(document, "1.0.0", "macos", "arm64", "14.5");
+  EXPECT_TRUE(outcome.ok);
+  EXPECT_TRUE(outcome.found);
+  EXPECT_EQ(outcome.release.version, std::string("1.5.0"));
+  EXPECT_EQ(outcome.release.format, std::string("zip"));
+  EXPECT_EQ(outcome.release.download_url, std::string("https://example.com/1.5.0.zip"));
+}
+
+DAZZLE_TEST(release_index_falls_back_to_universal_when_exact_arch_format_is_unsupported) {
+  const char* const document = R"json({
+    "schema": 1,
+    "releases": [
+      {
+        "version": "2.0.0",
+        "assets": [
+          {"platform": "macos", "arch": "arm64", "url": "https://example.com/2.0.0-arm64.dmg",
+           "format": "dmg", "signature": "ZG1n"},
+          {"platform": "macos", "arch": "universal", "url": "https://example.com/2.0.0-universal.zip",
+           "format": "zip", "signature": "emlw"}
+        ]
+      }
+    ]
+  })json";
+  const Outcome outcome = Run(document, "1.0.0", "macos", "arm64", "14.5");
+  EXPECT_TRUE(outcome.ok);
+  EXPECT_TRUE(outcome.found);
+  EXPECT_EQ(outcome.release.version, std::string("2.0.0"));
+  EXPECT_EQ(outcome.release.format, std::string("zip"));
+  EXPECT_EQ(outcome.release.download_url, std::string("https://example.com/2.0.0-universal.zip"));
+}
+
+DAZZLE_TEST(release_index_diagnoses_when_all_compatible_assets_have_unsupported_formats) {
+  const char* const document = R"json({
+    "schema": 1,
+    "releases": [
+      {
+        "version": "2.0.0",
+        "assets": [
+          {"platform": "macos", "arch": "arm64", "url": "https://example.com/2.0.0.dmg",
+           "format": "dmg", "signature": "ZG1n"},
+          {"platform": "macos", "arch": "universal", "url": "https://example.com/2.0.0.pkg",
+           "format": "pkg", "signature": "cGtn"}
+        ]
+      }
+    ]
+  })json";
+  const Outcome outcome = Run(document, "1.0.0", "macos", "arm64", "14.5");
+  EXPECT_FALSE(outcome.ok);
+  EXPECT_FALSE(outcome.found);
+  EXPECT_EQ(outcome.error_code, std::string("unsupported-format"));
+  EXPECT_TRUE(outcome.error.find("dmg") != std::string::npos);
+  EXPECT_TRUE(outcome.error.find("pkg") != std::string::npos);
+  EXPECT_TRUE(outcome.error.find("zip") != std::string::npos);
+
+  // Empty supported_formats also reports a diagnostic reason rather than silently up to date.
+  const Outcome no_installer =
+      RunWithFormats(kTwoReleases, "1.0.0", "macos", "arm64", "14.5", "stable", "standalone", {});
+  EXPECT_FALSE(no_installer.ok);
+  EXPECT_EQ(no_installer.error_code, std::string("unsupported-format"));
+  EXPECT_TRUE(no_installer.error.find("zip") != std::string::npos);
 }

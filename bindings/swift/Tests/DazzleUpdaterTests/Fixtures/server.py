@@ -7,7 +7,8 @@ import uuid
 from urllib.parse import parse_qs, urlsplit
 
 
-asset_path = "/swift-binding-" + uuid.uuid4().hex + ".zip"
+asset_format = "exe" if sys.argv[1] == "windows" else "zip"
+asset_path = "/swift-binding-" + uuid.uuid4().hex + "." + asset_format
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -37,7 +38,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "releaseNotes": notes,
                     "releaseNotesUrl": notes_url,
                     "assets": [{
-                        "platform": sys.argv[1], "arch": "universal", "format": "zip",
+                        "platform": sys.argv[1], "arch": "universal", "format": asset_format,
                         "url": base + asset_path, "size": (1 << 33) + 123,
                         "signature": "kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==",
                     }],

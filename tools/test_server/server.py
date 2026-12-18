@@ -36,12 +36,30 @@ SCENARIOS = {
     "bad-signature": "错误的签名：完整下载后应报告 signature。",
     "tampered-package": "安装包被篡改：修改一个字节，下载后应报告 signature。",
     "redirect": "索引与安装包均经 HTTP 302 跳转，下载校验应成功。",
-    "unsupported-format": "签名有效但格式不支持：点击安装应报告 installer。",
+    "unsupported-format": "签名有效但格式不受当前安装器支持：检查阶段即应报告 unsupported-format 且不下载。",
     "no-notes": "无更新说明：观察精简的 Available 窗口。",
     "long-notes": "很长的 Markdown 更新说明：观察滚动、链接与排版。",
 }
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def find_core_binary(rel_dir, name):
+    """Locate a CMake-built binary across single-config and Windows multi-config builds."""
+    base = ROOT / "core/build" / rel_dir
+    for candidate in (
+        base / name,
+        base / f"{name}.exe",
+        base / "Release" / f"{name}.exe",
+        base / "Debug" / f"{name}.exe",
+    ):
+        if candidate.is_file():
+            return candidate
+    return base / name
+
+
+def default_format_for_platform(target_platform):
+    return "exe" if target_platform == "windows" else "zip"
 
 
 class Fixture:
@@ -85,7 +103,7 @@ class Fixture:
             [str(signer), "gen-key"], text=True).splitlines())
         package = args.package
         if package is None:
-            package = directory / "download-fixture.zip"
+            package = directory / f"download-fixture.{args.format}"
             # Stored rather than compressed: a small fixture with observable progress.
             with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_STORED) as archive:
                 archive.writestr("README.txt", "Download/signature fixture only; not an application.\n")
@@ -299,14 +317,15 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--feed", type=Path, help="existing signed index; asset URL paths must exist beside it")
     source.add_argument("--package", type=Path, help="sign and serve your real zip/exe/msi instead of a download fixture")
-    parser.add_argument("--signer", type=Path, default=ROOT / "core/build/tests/fixture_signer")
+    parser.add_argument("--signer", type=Path, default=find_core_binary("tests", "fixture_signer"))
     parser.add_argument("--public-key", default="", help="public key for --feed, displayed in the console")
     parser.add_argument("--platform", choices=["macos", "windows", "linux", "ios", "android", "ohos"],
                         default={"Darwin": "macos", "Windows": "windows"}.get(platform.system(), "linux"))
     parser.add_argument("--arch", choices=["x64", "arm64", "x86", "universal"],
                         default={"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(
                             platform.machine().lower(), platform.machine().lower()))
-    parser.add_argument("--format", choices=["zip", "exe", "msi"], default="zip")
+    parser.add_argument("--format", choices=["zip", "exe", "msi"], default=None,
+                        help="asset format (defaults to exe on windows, zip elsewhere)")
     parser.add_argument("--installer-arguments", default="")
     parser.add_argument("--version", default="2.0.0", help="offered version; set example's current version to 1.0.0")
     parser.add_argument("--scenario", choices=SCENARIOS, default="update")
@@ -317,6 +336,8 @@ def main():
     parser.add_argument("--download-seconds", type=nonnegative, default=8.0)
     parser.add_argument("--ready-file", type=Path, help="write console configuration JSON once listening")
     args = parser.parse_args()
+    if args.format is None:
+        args.format = default_format_for_platform(args.platform)
     if args.base_url:
         url = urlsplit(args.base_url)
         if url.scheme not in ("http", "https") or not url.netloc or url.path not in ("", "/") or url.query or url.fragment:

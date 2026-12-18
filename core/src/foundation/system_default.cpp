@@ -24,6 +24,10 @@ bool SystemSupportsInstall() {
   return false;
 }
 
+std::vector<std::string> SystemSupportedInstallFormats() {
+  return {};
+}
+
 std::string SystemName() {
   return "";
 }

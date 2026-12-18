@@ -262,6 +262,10 @@ bool SystemSupportsInstall() {
   return true;
 }
 
+std::vector<std::string> SystemSupportedInstallFormats() {
+  return {"zip"};
+}
+
 std::string SystemName() {
   return "linux";
 }

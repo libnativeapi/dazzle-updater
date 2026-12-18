@@ -207,14 +207,16 @@ class HttpTests(unittest.TestCase):
 
 class CoreIntegrationTests(unittest.TestCase):
     def test_every_scenario_through_real_core(self):
-        signer = server.ROOT / "core/build/tests/fixture_signer"
-        updater = server.ROOT / "core/build/examples/updater_example/updater_example"
+        signer = server.find_core_binary("tests", "fixture_signer")
+        updater = server.find_core_binary("examples/updater_example", "updater_example")
         if not signer.is_file() or not updater.is_file():
             self.skipTest("build fixture_signer and updater_example with make test-server-test")
         # The generator uses the actual host's platform/architecture, as does Updater.
-        args = argparse.Namespace(signer=signer, package=None, version="2.0.0", format="zip",
-                                  platform={"Darwin": "macos", "Windows": "windows"}.get(
-                                      server.platform.system(), "linux"),
+        host_platform = {"Darwin": "macos", "Windows": "windows"}.get(
+            server.platform.system(), "linux")
+        host_format = server.default_format_for_platform(host_platform)
+        args = argparse.Namespace(signer=signer, package=None, version="2.0.0", format=host_format,
+                                  platform=host_platform,
                                   arch="universal", installer_arguments="")
         with tempfile.TemporaryDirectory() as directory, patch.object(server.Handler, "log_message"):
             fixture = server.Fixture.generate(args, Path(directory))
@@ -223,33 +225,36 @@ class CoreIntegrationTests(unittest.TestCase):
                           "index-404": "network", "index-500": "network",
                           "download-404": "network", "download-500": "network",
                           "interrupted-download": "network", "bad-signature": "signature",
-                          "tampered-package": "signature", "unsupported-format": "installer"}
+                          "tampered-package": "signature",
+                          "unsupported-format": "unsupported-format"}
                 no_update = {"no-update", "older-version", "no-compatible-asset", "minimum-system-version"}
                 for scenario in server.SCENARIOS:
                     with self.subTest(scenario=scenario):
                         command = [str(updater), f"{httpd.base_url}/scenarios/{scenario}/releases.json",
                                    fixture.public_key, "1.0.0"]
-                        if scenario == "unsupported-format":
-                            command.append("--install")
                         result = subprocess.run(command, capture_output=True, text=True, timeout=15)
                         output = result.stdout + result.stderr
                         if scenario in errors:
                             self.assertEqual(result.returncode, 1, output)
                             self.assertIn(f"failed: {errors[scenario]}:", output)
+                            if scenario == "unsupported-format":
+                                self.assertIn("check failed: unsupported-format:", output)
+                                self.assertNotIn("downloaded and signature verified", output)
                         else:
                             self.assertEqual(result.returncode, 0, output)
                             self.assertIn("up to date" if scenario in no_update
                                           else "downloaded and signature verified", output)
 
     def test_accept_language_channel_distribution_and_store_over_real_http(self):
-        signer = server.ROOT / "core/build/tests/fixture_signer"
-        updater = server.ROOT / "core/build/examples/updater_example/updater_example"
+        signer = server.find_core_binary("tests", "fixture_signer")
+        updater = server.find_core_binary("examples/updater_example", "updater_example")
         if not signer.is_file() or not updater.is_file():
             self.skipTest("build fixture_signer and updater_example with make test-server-test")
 
         host_platform = {"Darwin": "macos", "Windows": "windows"}.get(
             server.platform.system(), "linux")
-        args = argparse.Namespace(signer=signer, package=None, version="2.0.0", format="zip",
+        host_format = server.default_format_for_platform(host_platform)
+        args = argparse.Namespace(signer=signer, package=None, version="2.0.0", format=host_format,
                                   platform=host_platform, arch="universal", installer_arguments="")
         recorded = []
 
@@ -292,8 +297,8 @@ class CoreIntegrationTests(unittest.TestCase):
                                 "assets": [{
                                     "platform": host_platform,
                                     "arch": "universal",
-                                    "format": "zip",
-                                    "url": base + "/pkg/update.zip",
+                                    "format": host_format,
+                                    "url": base + f"/pkg/update.{host_format}",
                                     "size": len(asset_bytes),
                                     "signature": signature,
                                 }],
@@ -316,7 +321,7 @@ class CoreIntegrationTests(unittest.TestCase):
                         self.send_header("Content-Length", str(len(body)))
                         self.end_headers()
                         self.wfile.write(body)
-                    elif parts.path == "/pkg/update.zip":
+                    elif parts.path == f"/pkg/update.{host_format}":
                         self.send_response(200)
                         self.send_header("Content-Type", "application/octet-stream")
                         self.send_header("Content-Length", str(len(asset_bytes)))

@@ -213,6 +213,9 @@ DAZZLE_TEST(updater_ui_content_names_the_error_and_explains_it_by_code) {
       {"invalid-index",
        "The update information isn’t in the expected format. Try again later, or contact the "
        "developer."},
+      {"unsupported-format",
+       "The available update uses a package format that isn’t supported on this system. Try again "
+       "later, or contact the developer."},
       {"signature",
        "The update isn’t signed correctly, so it wasn’t installed. Try again later, or contact the "
        "developer."},

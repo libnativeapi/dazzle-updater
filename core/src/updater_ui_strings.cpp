@@ -33,6 +33,9 @@ const UiStrings kEnglish = {
     "Couldn’t connect to the update server. Check your internet connection and try again.",
     /* error_invalid_index */
     "The update information isn’t in the expected format. Try again later, or contact the developer.",
+    /* error_unsupported_format */
+    "The available update uses a package format that isn’t supported on this system. Try again "
+    "later, or contact the developer.",
     /* error_signature */
     "The update isn’t signed correctly, so it wasn’t installed. Try again later, or contact the "
     "developer.",
@@ -92,6 +95,7 @@ const UiStrings kSimplifiedChinese = {
     /* error_open_store */ "打开应用商店时出错",
     /* error_network */ "无法连接到更新服务器。请检查网络连接后再试。",
     /* error_invalid_index */ "更新信息的格式不正确。请稍后再试，或联系开发者。",
+    /* error_unsupported_format */ "可用更新的安装包格式不受当前系统支持。请稍后再试，或联系开发者。",
     /* error_signature */ "更新包的签名无效，已停止安装。请稍后再试，或联系开发者。",
     /* error_permission */
     "没有权限替换 {0}。请在\"系统设置 → 隐私与安全性 → App 管理\"中允许 {0} 修改应用，或以有权限的"

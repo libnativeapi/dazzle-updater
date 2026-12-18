@@ -137,6 +137,10 @@ bool SystemSupportsInstall() {
   return true;
 }
 
+std::vector<std::string> SystemSupportedInstallFormats() {
+  return {"exe", "msi"};
+}
+
 std::string SystemName() {
   return "windows";
 }

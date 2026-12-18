@@ -92,8 +92,12 @@ func TestSignedDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, payload))
+	format := "zip"
+	if platform == "windows" {
+		format = "exe"
+	}
 	// Every process gets a distinct cache filename, including concurrent test runs.
-	assetPath := "/go-binding-" + base64.RawURLEncoding.EncodeToString(publicKey) + ".zip"
+	assetPath := "/go-binding-" + base64.RawURLEncoding.EncodeToString(publicKey) + "." + format
 	mux := http.NewServeMux()
 	server := httptest.NewServer(mux)
 	defer server.Close()
@@ -109,7 +113,7 @@ func TestSignedDownload(t *testing.T) {
 				"version": "2.0.0", "displayVersion": "第二版", "releaseNotes": "## 更新\n\nGo 支持",
 				"releaseNotesUrl": server.URL + "/notes",
 				"assets": []any{map[string]any{
-					"platform": platform, "arch": "universal", "format": "zip",
+					"platform": platform, "arch": "universal", "format": format,
 					"url": server.URL + assetPath, "size": announcedSize, "signature": signature,
 				}},
 			}},
@@ -175,7 +179,11 @@ func TestAcceptLanguageChannelDistributionAndStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, payload))
-	assetPath := "/go-lang-" + base64.RawURLEncoding.EncodeToString(publicKey) + ".zip"
+	format := "zip"
+	if platform == "windows" {
+		format = "exe"
+	}
+	assetPath := "/go-lang-" + base64.RawURLEncoding.EncodeToString(publicKey) + "." + format
 
 	var lastIndexAccept []string
 	var lastAssetAccept []string
@@ -209,7 +217,7 @@ func TestAcceptLanguageChannelDistributionAndStore(t *testing.T) {
 				"version": "2.0.0", "channel": lastQueryChannel, "distribution": "standalone",
 				"releaseNotes": notes, "releaseNotesUrl": notesURL,
 				"assets": []any{map[string]any{
-					"platform": platform, "arch": "universal", "format": "zip",
+					"platform": platform, "arch": "universal", "format": format,
 					"url": server.URL + assetPath, "size": len(payload), "signature": signature,
 				}},
 			}

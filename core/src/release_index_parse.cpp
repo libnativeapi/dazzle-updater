@@ -5,8 +5,10 @@
 
 #include "../third_party/nlohmann/json.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace dazzle_updater {
 namespace {
@@ -149,12 +151,47 @@ bool ParseAsset(const nlohmann::json& object, Asset* asset) {
       !RequiredString(object, "signature", &asset->signature)) {
     return false;
   }
+  asset->format = ToLowerAscii(asset->format);
   asset->arch = kUniversalArch;
   OptionalString(object, "arch", &asset->arch);
   OptionalString(object, "minimumSystemVersion", &asset->minimum_system_version);
   OptionalString(object, "installerArguments", &asset->installer_arguments);
   OptionalSize(object, "size", &asset->size);
   return true;
+}
+
+bool IsSupportedFormat(const std::string& format,
+                       const std::vector<std::string>& supported_formats) {
+  const std::string lowered = ToLowerAscii(format);
+  for (const std::string& supported : supported_formats) {
+    if (ToLowerAscii(supported) == lowered) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void AppendUnique(std::vector<std::string>* values, const std::string& value) {
+  if (std::find(values->begin(), values->end(), value) == values->end()) {
+    values->push_back(value);
+  }
+}
+
+std::string JoinList(const std::vector<std::string>& values, bool quoted) {
+  std::string out;
+  for (size_t i = 0; i < values.size(); ++i) {
+    if (i > 0) {
+      out += ", ";
+    }
+    if (quoted) {
+      out.push_back('"');
+      out += values[i];
+      out.push_back('"');
+    } else {
+      out += values[i];
+    }
+  }
+  return out;
 }
 
 /// Whether an asset runs on this machine. `exact_arch` distinguishes an exact
@@ -319,6 +356,7 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
   bool have_best = false;
   Version best_version;
   Release best;
+  std::vector<std::string> unsupported_formats;
   for (const nlohmann::json& entry : *releases) {
     if (!entry.is_object()) {
       continue;
@@ -372,6 +410,10 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
         if (!AssetApplies(asset, query, &exact)) {
           continue;
         }
+        if (!IsSupportedFormat(asset.format, query.supported_formats)) {
+          AppendUnique(&unsupported_formats, asset.format);
+          continue;
+        }
         if (!have_asset || (exact && !asset_exact)) {
           have_asset = true;
           asset_exact = exact;
@@ -415,6 +457,20 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
   }
 
   if (!have_best) {
+    if (!unsupported_formats.empty()) {
+      const std::string platform = query.platform.empty() ? "this platform" : query.platform;
+      if (query.supported_formats.empty()) {
+        *error = "no supported installer format for " + platform + " (found " +
+                 JoinList(unsupported_formats, true) +
+                 "; this platform installer supports no formats)";
+      } else {
+        *error = "no supported installer format for " + platform + " (found " +
+                 JoinList(unsupported_formats, true) + "; supported: " +
+                 JoinList(query.supported_formats, false) + ")";
+      }
+      *error_code = "unsupported-format";
+      return false;
+    }
     return true;  // Up to date.
   }
   *release = best;

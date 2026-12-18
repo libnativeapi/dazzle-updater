@@ -233,6 +233,7 @@ std::string GetErrorCode() const;
 | `invalid-distribution` | `SetDistribution()` 指定了不支持的分发平台 | 检查 |
 | `network` | 无法连接、超时、HTTP 错误 | 检查、下载 |
 | `invalid-index` | 数据源格式不正确或 `schema` 不受支持 | 检查 |
+| `unsupported-format` | 发现兼容平台与系统的新版本，但所有匹配安装包格式均不受本机安装器支持 | 检查 |
 | `signature` | 未设置公钥、没有签名或签名不匹配 | 下载 |
 | `cancelled` | 被 `CancelDownload()` 中止 | 下载 |
 | `permission` | 没有权限写入或替换应用 | 安装 |
@@ -306,6 +307,7 @@ struct UpdateQuery {
   std::string system_version;       // 如 "14.5"、"10.0.22631"
   std::string channel = "stable";           // "stable" | "beta" | "dev"
   std::string distribution = "standalone";  // "standalone" | "appstore" | "msstore" | "testflight"
+  std::vector<std::string> supported_formats;  // 平台安装器支持的格式，如 {"zip"} 或 {"exe", "msi"}
 };
 
 class UpdateSource {

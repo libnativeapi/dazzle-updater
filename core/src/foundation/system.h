@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 // The platform characteristics the cross-platform layer cannot know by itself: what the
 // machine calls itself, which version of the application is running, where a download may
@@ -25,6 +26,12 @@ bool SystemSupportsDownload();
 
 /// Whether this platform can install a downloaded update.
 bool SystemSupportsInstall();
+
+/// Installer package formats this platform's installer can apply (lowercase, e.g.
+/// `{"zip"}` on macOS and Linux, `{"exe", "msi"}` on Windows, empty when installing is
+/// not supported). Sources filter candidates against this list before ranking, while
+/// InstallDownloadedUpdate() still validates the format independently.
+std::vector<std::string> SystemSupportedInstallFormats();
 
 /// The platform name a release index asset is matched by: "macos", "windows", "linux",
 /// "ios", "android" or "ohos"; "" on a platform with no implementation.

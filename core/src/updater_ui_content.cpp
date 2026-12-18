@@ -62,6 +62,9 @@ std::string ErrorText(const UiStrings& strings, const std::string& code, const s
   if (code == "invalid-index") {
     return strings.error_invalid_index;
   }
+  if (code == "unsupported-format") {
+    return strings.error_unsupported_format;
+  }
   if (code == "signature") {
     return strings.error_signature;
   }

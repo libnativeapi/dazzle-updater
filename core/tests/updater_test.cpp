@@ -1,11 +1,14 @@
 #include "test_support.h"
 
+#include "../src/foundation/system.h"
 #include "../src/release_index_source.h"
 #include "../src/store_target.h"
 #include "../src/update_source.h"
 #include "../src/updater.h"
 
 #include <cstdint>
+#include <cstdio>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -350,9 +353,31 @@ DAZZLE_TEST(updater_rejects_invalid_channel_distribution_and_empty_standalone_re
   fake.release.signature = "c2ln";
   fake.release.format = "zip";
   EXPECT_TRUE(updater.CheckForUpdates());
+  EXPECT_EQ(fake.last_query.supported_formats, dazzle_updater::SystemSupportedInstallFormats());
   EXPECT_EQ(updater.GetUpdateAction(), std::string("install"));
   EXPECT_FALSE(updater.OpenUpdateStore());
   EXPECT_EQ(updater.GetErrorCode(), std::string("no-update"));
 
   ResetUpdater();
+}
+
+DAZZLE_TEST(installer_independently_rejects_unsupported_format) {
+  if (!dazzle_updater::SystemSupportsInstall()) {
+    return;
+  }
+  const std::string dir = dazzle_updater::DownloadDirectory();
+  EXPECT_FALSE(dir.empty());
+  const std::string dummy = dir + "/dazzle-unsupported-format-test.bin";
+  {
+    std::ofstream out(dummy, std::ios::binary | std::ios::trunc);
+    out << "not an installer";
+  }
+  std::string error;
+  std::string error_code;
+  const bool installed = dazzle_updater::InstallDownloadedUpdate(
+      dummy, "unsupported-test-format", "", &error, &error_code);
+  std::remove(dummy.c_str());
+  EXPECT_FALSE(installed);
+  EXPECT_EQ(error_code, std::string("installer"));
+  EXPECT_FALSE(error.empty());
 }

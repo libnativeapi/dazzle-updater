@@ -104,7 +104,7 @@ python3 tools/test_server/server.py \
 | `bad-signature` | 签名替换为零值，完整下载后 `signature` |
 | `tampered-package` | 文件改变一个字节，长度不变，下载后 `signature` |
 | `redirect` | 索引、安装包都经 302，下载及校验成功 |
-| `unsupported-format` | 下载校验成功，点击安装时 `installer` |
+| `unsupported-format` | 格式不受当前平台安装器支持，检查阶段即报告 `unsupported-format`（不下载、不安装） |
 | `no-notes` / `long-notes` | 无说明 / 长 Markdown 说明，观察窗口布局 |
 
 场景影响真实网络响应与文件内容，不模拟客户端状态。`slow-index` 默认延迟 3 秒，可用
@@ -128,6 +128,7 @@ make test-server-test
 可供测试脚本自动选择端口，并在监听成功后输出同样的配置 JSON。
 
 验证包含 HTTP 协议测试和全部 21 个场景对真实 C++ `updater_example` 的集成测试：成功路径
-实际验签，失败路径校验 core 错误码，格式错误会实际调用安装 API。不会安装默认测试包。
+实际验签，失败路径校验 core 错误码（`unsupported-format` 在检查阶段即拒绝，不触发下载），
+不会安装默认测试包。安装器对非法格式的独立防御由 core 单元测试覆盖。
 仅运行 HTTP 测试可用 `python3 tools/test_server/test_server.py HttpTests`；
 完整替换与重启还由现有 core 的 macOS / Linux install e2e 测试覆盖。

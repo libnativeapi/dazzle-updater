@@ -217,6 +217,7 @@ bool Updater::CheckForUpdates() {
       query.system_version = SystemVersion();
       query.channel = channel;
       query.distribution = distribution;
+      query.supported_formats = SystemSupportedInstallFormats();
     } catch (...) {
       error_message_ = "the platform could not report the machine's version";
       error_code_ = "unsupported-platform";

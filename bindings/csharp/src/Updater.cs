@@ -454,9 +454,9 @@ public sealed class Updater
     /// before the state it needs), "unknown-source" (<c>Source</c> named a source that is not
     /// registered), "invalid-version" (the current version does not follow the version
     /// syntax), "invalid-channel", "invalid-distribution", "network", "invalid-index",
-    /// "signature", "cancelled", "permission", "app-location", "installer",
-    /// "invalid-store-target" or "store-open". New codes may be added; existing codes keep
-    /// their meaning.
+    /// "unsupported-format", "signature", "cancelled", "permission", "app-location",
+    /// "installer", "invalid-store-target" or "store-open". New codes may be added; existing
+    /// codes keep their meaning.
     /// </para>
     /// <para>
     /// Returns the error code; "" when the last action succeeded.

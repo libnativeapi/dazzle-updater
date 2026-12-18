@@ -35,6 +35,7 @@ struct UiStrings {
   const char* error_open_store;
   const char* error_network;
   const char* error_invalid_index;
+  const char* error_unsupported_format;
   const char* error_signature;
   const char* error_permission;    // {0} name
   const char* error_app_location;  // {0} name
