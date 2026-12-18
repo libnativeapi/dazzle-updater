@@ -298,12 +298,12 @@ final class Updater {
   ///   in which case `errorMessage` says why.
   ///
   /// Platform availability:
-  /// macOS: ✅
-  /// Windows: ✅
-  /// Linux: ✅
-  /// iOS: ✅ (finding an update only; guide the user to the App Store or TestFlight)
-  /// Android: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// OHOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
+  /// macOS: ✅ (NSURLSession)
+  /// Windows: ✅ (WinHTTP)
+  /// Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+  /// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
   bool checkForUpdates() => dazzle_updater_check_for_updates();
 
   /// Download the update found by the last check and verify its signature.
@@ -317,12 +317,12 @@ final class Updater {
   ///   otherwise, including when the download was cancelled. `errorMessage` says why.
   ///
   /// Platform availability:
-  /// macOS: ✅
-  /// Windows: ✅
-  /// Linux: ✅
-  /// iOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// Android: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// OHOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
+  /// macOS: ✅ (NSURLSession)
+  /// Windows: ✅ (WinHTTP)
+  /// Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+  /// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
   bool downloadUpdate() => dazzle_updater_download_update();
 
   /// Stop the download started by `downloadUpdate()`.
@@ -343,12 +343,12 @@ final class Updater {
   ///   should keep running, in which case `errorMessage` says why.
   ///
   /// Platform availability:
-  /// macOS: ✅ (the downloaded zip holds the new .app)
-  /// Windows: ✅ (an exe or msi installer runs with the release's installer arguments)
-  /// Linux: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// iOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// Android: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// OHOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
+  /// macOS: ✅ (zip holding a single `.app` matching CFBundleIdentifier; requires writable parent directory and no App Translocation)
+  /// Windows: ✅ (starts `exe` or `msi` via ShellExecuteExW / msiexec with installerArguments; external installer handles replacement and relaunch)
+  /// Linux: ✅ (zip holding a single top-level directory containing the running executable; requires system `unzip` and writable parent directory)
+  /// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
   bool installUpdate() => dazzle_updater_install_update();
 
   /// Open the store or TestFlight page for the update found by the last check.
@@ -364,11 +364,11 @@ final class Updater {
   ///   otherwise, in which case `errorCode` and `errorMessage` say why.
   ///
   /// Platform availability:
-  /// macOS: ✅
-  /// Windows: ✅
-  /// Linux: ✅ (opens the official HTTPS page via xdg-open)
-  /// iOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// Android: ❌ (returns false, `errorMessage` is "not supported on this platform")
-  /// OHOS: ❌ (returns false, `errorMessage` is "not supported on this platform")
+  /// macOS: ✅ (LaunchServices via CoreServices; native store URI with official HTTPS fallback)
+  /// Windows: ✅ (ShellExecuteExW; native Microsoft Store URI with official HTTPS fallback)
+  /// Linux: ✅ (xdg-open; opens the official HTTPS page)
+  /// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+  /// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
   bool openUpdateStore() => dazzle_updater_open_update_store();
 }

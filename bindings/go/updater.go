@@ -377,12 +377,12 @@ func (*Updater) ErrorCode() string {
 //	in which case `ErrorMessage()` says why.
 //
 // Platform availability:
-// macOS: ✅
-// Windows: ✅
-// Linux: ✅
-// iOS: ✅ (finding an update only; guide the user to the App Store or TestFlight)
-// Android: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// OHOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
+// macOS: ✅ (NSURLSession)
+// Windows: ✅ (WinHTTP)
+// Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
 func (*Updater) CheckForUpdates() bool {
 	return bool(C.dazzle_updater_check_for_updates())
 }
@@ -399,12 +399,12 @@ func (*Updater) CheckForUpdates() bool {
 //	otherwise, including when the download was cancelled. `ErrorMessage()` says why.
 //
 // Platform availability:
-// macOS: ✅
-// Windows: ✅
-// Linux: ✅
-// iOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// Android: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// OHOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
+// macOS: ✅ (NSURLSession)
+// Windows: ✅ (WinHTTP)
+// Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
 func (*Updater) DownloadUpdate() bool {
 	return bool(C.dazzle_updater_download_update())
 }
@@ -430,12 +430,12 @@ func (*Updater) CancelDownload() {
 //	should keep running, in which case `ErrorMessage()` says why.
 //
 // Platform availability:
-// macOS: ✅ (the downloaded zip holds the new .app)
-// Windows: ✅ (an exe or msi installer runs with the release's installer arguments)
-// Linux: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// iOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// Android: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// OHOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
+// macOS: ✅ (zip holding a single `.app` matching CFBundleIdentifier; requires writable parent directory and no App Translocation)
+// Windows: ✅ (starts `exe` or `msi` via ShellExecuteExW / msiexec with installerArguments; external installer handles replacement and relaunch)
+// Linux: ✅ (zip holding a single top-level directory containing the running executable; requires system `unzip` and writable parent directory)
+// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
 func (*Updater) InstallUpdate() bool {
 	return bool(C.dazzle_updater_install_update())
 }
@@ -454,12 +454,12 @@ func (*Updater) InstallUpdate() bool {
 //	otherwise, in which case `ErrorCode()` and `ErrorMessage()` say why.
 //
 // Platform availability:
-// macOS: ✅
-// Windows: ✅
-// Linux: ✅ (opens the official HTTPS page via xdg-open)
-// iOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// Android: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
-// OHOS: ❌ (returns false, `ErrorMessage()` is "not supported on this platform")
+// macOS: ✅ (LaunchServices via CoreServices; native store URI with official HTTPS fallback)
+// Windows: ✅ (ShellExecuteExW; native Microsoft Store URI with official HTTPS fallback)
+// Linux: ✅ (xdg-open; opens the official HTTPS page)
+// iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+// OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
 func (*Updater) OpenUpdateStore() bool {
 	return bool(C.dazzle_updater_open_update_store())
 }

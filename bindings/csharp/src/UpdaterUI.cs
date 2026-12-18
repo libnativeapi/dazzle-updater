@@ -10,7 +10,8 @@ namespace DazzleUpdater;
 /// Updater draws no UI, and an application that has its own interface can use Updater
 /// directly. UpdaterUI is the optional module for applications that would rather not: it
 /// walks the user through checking, reading the release notes, downloading and installing
-/// with the platform's own windows (AppKit on macOS, WinUI 3 on Windows).
+/// (or opening the app store) with the platform's own windows (AppKit on macOS, WinUI 3
+/// on Windows, GTK 4 on Linux).
 /// </para>
 /// <para>
 /// It is only a user of Updater: every release it shows and every action it takes comes
@@ -28,18 +29,21 @@ namespace DazzleUpdater;
 /// only module in dazzle_updater that owns a thread.
 /// </para>
 /// <para>
-/// What the user answers is remembered in the platform's user preferences
-/// (<c>NSUserDefaults</c> on macOS, <c>HKCU</c> on Windows): whether to check automatically,
-/// whether to download automatically, and which version to skip. Updater itself still
-/// persists nothing.
+/// What the user answers is remembered by the preferences seam: <c>NSUserDefaults</c> on macOS
+/// and `$XDG_CONFIG_HOME/dazzle/
+/// &lt;app
+/// &gt;.conf` on Linux; Windows, iOS, Android, OHOS, and any
+/// build with <c>-DDAZZLE_WITH_UPDATER_UI=OFF</c> currently use the cross-platform in-memory
+/// default (answers last for the current process only). Updater itself persists nothing.
 /// </para>
 /// <para>
 /// Building without the module: configure with <c>-DDAZZLE_WITH_UPDATER_UI=OFF</c>. The
-/// windows, their wording and the Markdown renderer are then left out of the library
-/// together with the system UI frameworks they need, and the entry points below answer
-/// false, exactly as they do on a platform that has no built-in windows. No source file
-/// changes, and the C ABI stays the same, so an application or binding built either way
-/// links and runs.
+/// platform window backends, platform preference stores, the Markdown renderer (and md4c),
+/// and the system UI frameworks are then left out of the library; the cross-platform state
+/// machine, wording table, C ABI and fallback seams stay compiled so the entry points
+/// answer false and preferences remain in memory, exactly as on a platform without built-in
+/// windows. No source file changes, and the C ABI stays the same, so an application or
+/// binding built either way links and runs.
 /// </para>
 /// </remarks>
 public sealed class UpdaterUI
@@ -215,12 +219,12 @@ public sealed class UpdaterUI
     /// </para>
     /// <para>
     /// Platform availability:
-    /// macOS: ✅ (AppKit)
-    /// Windows: ⚠️ (WinUI 3 host; first check on its XAML UI thread)
-    /// Linux: ⚠️ (GTK 4 host with an initialized main loop)
-    /// iOS: ❌ (returns false; send the user to the App Store or TestFlight instead)
-    /// Android: ❌ (returns false)
-    /// OHOS: ❌ (returns false)
+    /// macOS: ✅ (AppKit; returns false when built with <c>DAZZLE_WITH_UPDATER_UI=OFF</c>)
+    /// Windows: ⚠️ (WinUI 3 host; requires Windows App SDK 1.8 + cppwinrt at build time and first check on the host XAML UI thread)
+    /// Linux: ⚠️ (GTK 4 host; requires <c>gtk4</c> via pkg-config at build time and an initialized GTK main loop at runtime)
+    /// iOS: ❌ (not implemented; returns false)
+    /// Android: ❌ (not implemented; returns false)
+    /// OHOS: ❌ (not implemented; returns false)
     /// </para>
     /// </remarks>
     /// <returns>true when a round was started or brought forward; false when this platform has no built-in windows, or when the module was left out of the build (<c>DAZZLE_WITH_UPDATER_UI=OFF</c>), in which case nothing is shown and nothing is checked.</returns>
@@ -250,12 +254,12 @@ public sealed class UpdaterUI
     /// </para>
     /// <para>
     /// Platform availability:
-    /// macOS: ✅ (AppKit)
-    /// Windows: ⚠️ (WinUI 3 host; first check on its XAML UI thread)
-    /// Linux: ⚠️ (GTK 4 host with an initialized main loop)
-    /// iOS: ❌ (returns false; send the user to the App Store or TestFlight instead)
-    /// Android: ❌ (returns false)
-    /// OHOS: ❌ (returns false)
+    /// macOS: ✅ (AppKit; returns false when built with <c>DAZZLE_WITH_UPDATER_UI=OFF</c>)
+    /// Windows: ⚠️ (WinUI 3 host; requires Windows App SDK 1.8 + cppwinrt at build time and first check on the host XAML UI thread)
+    /// Linux: ⚠️ (GTK 4 host; requires <c>gtk4</c> via pkg-config at build time and an initialized GTK main loop at runtime)
+    /// iOS: ❌ (not implemented; returns false)
+    /// Android: ❌ (not implemented; returns false)
+    /// OHOS: ❌ (not implemented; returns false)
     /// </para>
     /// </remarks>
     /// <returns>true when the call was handled; false when this platform has no built-in windows, or when the module was left out of the build (<c>DAZZLE_WITH_UPDATER_UI=OFF</c>).</returns>
@@ -275,12 +279,14 @@ public sealed class UpdaterUI
     /// </para>
     /// <para>
     /// Platform availability:
-    /// macOS: ✅ (clears the keys in NSUserDefaults)
-    /// Windows: ✅ (clears the registry values)
-    /// Linux: ✅ (rewrites the preferences file)
-    /// iOS: ⚠️ (the in-memory answers of this process)
-    /// Android: ⚠️ (the in-memory answers of this process)
-    /// OHOS: ⚠️ (the in-memory answers of this process)
+    /// macOS: ✅ (clears the keys in <c>NSUserDefaults</c>; in-memory only when <c>DAZZLE_WITH_UPDATER_UI=OFF</c>)
+    /// Windows: ⚠️ (clears in-memory answers only; registry persistence is not yet implemented)
+    /// Linux: ✅ (rewrites `$XDG_CONFIG_HOME/dazzle/
+    /// &lt;app
+    /// &gt;.conf<c>; in-memory only when </c>DAZZLE_WITH_UPDATER_UI=OFF`)
+    /// iOS: ⚠️ (clears in-memory answers of this process)
+    /// Android: ⚠️ (clears in-memory answers of this process)
+    /// OHOS: ⚠️ (clears in-memory answers of this process)
     /// </para>
     /// </remarks>
     public void ResetPreferences() =>

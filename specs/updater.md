@@ -5,17 +5,17 @@
 
 ## 目标与边界
 
-Updater 让一个 macOS 或 Windows 桌面应用完成完整的一轮更新：
+Updater 让桌面应用（macOS、Windows、Linux）完成完整的一轮独立更新，或引导商店分发版前往对应应用商店：
 
 ```
-查询数据源 → 发现新版本 → 展示版本与更新说明 → 下载（带进度、可取消）→ 校验签名 → 安装并重启
+查询数据源 → 发现新版本 → 展示版本与更新说明 → 下载（带进度、可取消）→ 校验签名 → 安装并重启（或打开应用商店）
 ```
 
 Updater 不带 UI。界面（提示框、进度条、"重启以更新"按钮）由应用用自己的 UI 框架画，
 Updater 只提供状态和动作。不想自己画界面的应用可以用内置的 [UpdaterUI](updater-ui.md)。
 
 **暂不包含**（后续再设计）：Sparkle appcast 兼容（独立模块，见下）、应用自定义
-source、定时自动检查、跳过某个版本、channel、增量更新、分阶段发布、强制更新、事件回调、
+source、定时自动检查、增量更新、分阶段发布、强制更新、事件回调、
 移动端的下载与安装。
 
 ## 结构：Updater 与 source 分离
@@ -204,10 +204,11 @@ bool OpenUpdateStore();
 dazzle updater 不替应用退出：各 UI 框架有自己的退出流程（保存文档、关闭窗口），由应用在
 `InstallUpdate()` 返回 true 后自行调用。
 
-| 平台 | 安装包格式（`Release::format`） | 做法 |
+| 平台 | 安装包格式（`Release::format`） | 做法与前提 |
 |---|---|---|
-| macOS | `zip`，内含一个 `.app` | 解压到临时目录，确认新包的 bundle identifier 与当前一致；启动一个脱离的辅助进程，等当前 pid 退出后替换 `.app` 并 `open` 新版本 |
-| Windows | `exe`、`msi` | 以 `installerArguments` 为参数启动安装程序（`msi` 通过 `msiexec /i`） |
+| macOS | `zip`，内含恰好一个 `.app` | 解压到临时目录，确认新包的 `CFBundleIdentifier` 与当前一致；要求应用父目录可写且未处于 App Translocation；启动脱离的辅助进程，等当前 pid 退出后替换 `.app` 并 `open` 新版本 |
+| Windows | `exe`、`msi` | 通过 `ShellExecuteExW` 以 `installerArguments` 启动外部安装程序（`msi` 经 `msiexec /i`）；外部安装程序负责替换文件、权限提升（UAC 取消报 `permission`）及决定是否重启应用 |
+| Linux | `zip`，内含恰好一个顶层目录 | 用系统 `unzip` 解压到临时目录，确认顶层目录内存在与当前 `/proc/self/exe` 同名的可执行文件；要求应用所在目录的父目录可写；启动脱离的辅助脚本等本进程退出后替换目录并重新启动，失败时回滚旧目录 |
 
 #### 错误
 
@@ -334,56 +335,61 @@ source 需要的 HTTP 能力由内部的 `src/foundation/http.h` 提供（平台
 
 ## 平台可用性
 
-动作类方法的注释带 `@note Platform availability:` 块：
+动作类方法的注释带 `@note Platform availability:` 块。下表按当前代码与 `core/src/CMakeLists.txt` 的实际编译结果列出六个平台的能力、可选依赖、安装包格式与已验证范围：
 
-| 平台 | 检查 | 下载 | 安装 | HTTP 实现 |
-|---|---|---|---|---|
-| macOS | ✅ | ✅ | ✅ | NSURLSession |
-| Windows | ✅ | ✅ | ✅ | WinHTTP |
-| Linux | ✅ | ✅ | ✅ | libcurl（构建时找不到 libcurl 时退回跨平台默认实现，于是检查与下载都不可用） |
-| iOS | ✅ | ❌ | ❌ | NSURLSession |
-| Android | ❌ | ❌ | ❌ | 桩 |
-| OHOS | ❌ | ❌ | ❌ | 桩 |
+| 平台 | 检查 | 下载 | 安装（安装包格式） | 打开商店 | HTTP 实现与可选依赖 | 已验证范围 |
+|---|---|---|---|---|---|---|
+| macOS | ✅ | ✅ | ✅（`zip` 含单个 `.app`） | ✅（LaunchServices / `CoreServices`） | `NSURLSession`（无额外可选依赖）；安装要求父目录可写且非 App Translocation | 本机已通过 `make test`（单元测试、`dazzle_updater_macos_install_e2e`、`test_server.py`、五种语言绑定）及 `-DDAZZLE_WITH_UPDATER_UI=OFF` 构建；另有桌面交互脚本 `make demo` / `make swiftui-smoke` |
+| Windows | ✅ | ✅ | ✅（`exe`、`msi` 外部安装器） | ✅（`ShellExecuteExW`） | WinHTTP（链接 `winhttp`、`version`、`shell32`）；安装替换与重启由外部安装器负责 | 已实现源码与 `examples/winui3_updater_ui_example`；需在 Windows 主机编译验证，目前 `core/tests/` 尚无 Windows 自动安装 E2E 脚本 |
+| Linux | ⚠️ | ⚠️ | ✅（`zip` 含单个应用目录） | ✅（`xdg-open` 打开 HTTPS） | `libcurl`（经 `pkg-config` 探测，`DAZZLE_LINUX_HTTP_AVAILABLE`）；缺失时退回默认实现，检查与下载返回 false；安装需要系统 `unzip` 与应用父目录可写 | 仓库提供单测、`core/tests/linux_install_e2e.sh`（`dazzle_updater_linux_install_e2e`）、`make demo-linux` 与预览工具；需在 Linux 主机执行验证 |
+| iOS | ❌ | ❌ | ❌ | ❌ | 暂无 `platform/ios/` 实现，编译跨平台默认实现（`foundation/*_default.cpp`）；规划为 `NSURLSession` 仅检查 + 商店跳转 | 尚未实现，未在 iOS 验证 |
+| Android | ❌ | ❌ | ❌ | ❌ | 暂无 `platform/android/` 实现，编译跨平台默认实现（`foundation/*_default.cpp`） | 尚未实现，未在 Android 验证 |
+| OHOS | ❌ | ❌ | ❌ | ❌ | 暂无 `platform/ohos/` 实现，编译跨平台默认实现（`foundation/*_default.cpp`） | 尚未实现，未在 OHOS 验证 |
 
-❌ 的平台返回 false，`GetErrorMessage()` 为 `"not supported on this platform"`。
-iOS 上检查仍有用：应用发现新版本后引导用户去 App Store / TestFlight。
+❌ 的平台（以及缺少 `libcurl` 时的 Linux 检查/下载）返回 `false`，`GetErrorCode()` 为 `"unsupported-platform"`，`GetErrorMessage()` 为 `"not supported on this platform"`。
 
 Linux 的安装是"替换应用自己的目录再重启"：Linux 桌面应用就是一个目录（可执行文件加它旁边
 的东西），安装包是那个目录的新版本（`format` 为 `zip`，内含恰好一个顶层目录）。解压发生在下载
-目录里，随后由一个脱离进程的辅助脚本等本进程退出，再把新目录换上去并重新启动同一个可执行文件，
+目录里（调用系统 `unzip`），随后由一个脱离进程的辅助脚本等本进程退出，再把新目录换上去并重新启动同一个可执行文件，
 失败时把旧目录放回去。因此 `SystemSupportsInstall()` 在 Linux 上为 true，安装不需要包管理器，
-也不需要 root——但它要求应用自己所在目录的父目录可写，否则报 `permission`。
+也不需要 root——但它要求系统已安装 `unzip` 且应用自己所在目录的父目录可写，父目录不可写时报 `permission`。
 
 ## 实现分层
 
 - **跨平台（`src/`）**：`Updater` 的状态机与互斥（`updater.cpp`）、`UpdateSource` 注册表
-  （`update_source.cpp`）、版本比较（`version.*`）、release index 的解析与选择
-  （`release_index_parse.*`，输入 JSON 文本，不碰网络）、Ed25519 校验与 Base64
+  （`update_source.cpp`）、渠道/分发与商店目标校验（`store_target.*`）、版本比较（`version.*`）、
+  release index 的解析与选择（`release_index_parse.*`，输入 JSON 文本，不碰网络）、Ed25519 校验与 Base64
   （`ed25519.*`）、HTTP 缝（`foundation/http.*`）。第三方代码放 `core/third_party/`：
   JSON 用 nlohmann/json，Ed25519 用 Monocypher（含 `monocypher-ed25519`）。
-- **平台层**：只有两个缝，都是内部自由函数。`foundation/system.h`（`system_<os>`）提供
-  能力位（是否能检查/下载/安装）、默认版本号、平台/架构/系统版本、下载目录与安装；
-  `foundation/http.h`（`http_<os>`）提供 HTTP GET（到内存或文件，带进度与取消）。
-  `Updater` 本身不携带平台缝——它是一份跨平台实现，平台差异只在这两个缝后面。
+- **平台层**：两条核心缝均由内部自由函数或内部 `Impl` 表达。`foundation/system.h`（`system_<os>`）提供
+  能力位（是否能检查/下载/安装）、默认版本号与应用名、平台/架构/系统版本、下载目录、安装以及
+  `OpenExternalUrl()`；`foundation/http.h`（`http_<os>`）提供 HTTP GET（到内存或文件，支持请求头、进度与取消）。
+  `Updater` 本身不携带平台缝——它是一份跨平台实现，平台差异只在这两条缝后面。
 
-## 落地步骤
+## 落地步骤与验证命令
 
-当前状态：步骤 1、步骤 2 与步骤 3 的 macOS 部分（NSURLSession 下载、Ed25519 校验、
-zip 解压与脱离式辅助进程安装）已完成，由 `core/tests/` 的单元测试与
-`core/tests/macos_install_e2e.sh` 端到端覆盖。目前只有 macOS 有平台文件
-（`platform/macos/{http,system}_macos.mm`）；其它平台没有平台文件，编译的是跨平台默认
-实现（`foundation/{http,system}_default.cpp`），因此回答 `"not supported on this
-platform"`。Flutter 示例已改到新流程，但本机没有 Flutter SDK，未验证。
+当前状态：
 
-1. [release-index.md](release-index.md) 定稿；实现版本比较与 release index 解析 + 单元测试。
-2. 删除 `Updater::SetFeedUrl()`，加入上述 Updater 方法与 `ReleaseIndexSource` 模块，
-   `./codegen` 重新生成；不支持的平台由跨平台默认实现兜底，不需要留桩。同步更新
-   CLAUDE.md、`specs/README.md`、各 binding 与 Flutter 示例中对 feed URL 的引用。
-3. macOS 实现（NSURLSession、zip 安装）；`flutter_updater_example` 走完整流程。
-4. Windows 实现（WinHTTP、安装程序启动）。
-5. ✅ Linux 实现：libcurl 的 HTTP 缝、`system_linux.cpp`（uname 架构、`/etc/os-release` 版本、
-   XDG 下载目录、zip 安装与脱离式辅助脚本）与 GTK 4 的内置界面（见
-   [updater-ui.md](updater-ui.md)）。`core/tests/linux_install_e2e.sh` 端到端覆盖下载、签名校验、
-   目录替换与重启。iOS 的检查与下载仍未做。
-6. 各 binding 的示例与测试补上检查流程（指向本地起的静态 releases.json）。
-7. 另起 `AppcastSource` 模块（单独的设计文档）。
+1. ✅ [release-index.md](release-index.md) 定稿；版本比较、release index 解析、`channel`/`distribution` 选版、`Accept-Language` 与商店目标校验均已完成并有单元测试。
+2. ✅ `Updater`、`ReleaseIndexSource` 与 `UpdaterUI` 已接入 `./codegen`，生成 C ABI 与 Rust、Dart、C#、Go、Swift 五种语言绑定；不支持的平台由跨平台默认实现兜底。
+3. ✅ macOS 实现（`platform/macos/{http,system}_macos.mm`）：NSURLSession、Ed25519 校验、zip 安装与脱离式辅助进程重启、LaunchServices 打开商店。已在 macOS 主机通过单测、E2E、测试服务器与五语言绑定验证。
+4. ✅ Windows 实现（`platform/windows/{http,system}_windows.cpp`）：WinHTTP、`VERSIONINFO`/`RtlGetVersion`、`ShellExecuteExW` 启动 `exe`/`msi` 外部安装器与打开商店。代码已落地，需在 Windows 主机执行构建与集成验证（尚无独立安装 E2E 脚本）。
+5. ✅ Linux 实现（`platform/linux/{http,system}_linux.cpp`）：可选 `libcurl` HTTP 缝、`uname`/`/etc/os-release`、XDG 缓存目录、`zip` 目录替换与脱离式辅助脚本、`xdg-open` 打开商店。仓库已包含 `core/tests/linux_install_e2e.sh`，需在 Linux 主机执行验证。
+6. ⏳ 移动端（iOS / Android / OHOS）：当前无平台文件，均走 `foundation/*_default.cpp` 默认行为；iOS 仅检查与商店跳转留待后续实现。
+7. ⏳ 另起 `AppcastSource` 模块（单独的设计文档）。
+
+可复现检查命令：
+
+```bash
+# 仓库根目录：校验生成文件、核心测试、测试服务器联测、C/C++ 示例与五语言绑定
+make test
+
+# 单独验证裁掉内置 UI 的核心构建（不链接 AppKit / WinUI 3 / GTK 4 / md4c）
+cmake -S core -B core/build-no-ui -DDAZZLE_WITH_UPDATER_UI=OFF -DBUILD_TESTING=ON
+cmake --build core/build-no-ui
+ctest --test-dir core/build-no-ui -R dazzle_updater_tests --output-on-failure
+
+# 按宿主系统执行端到端安装测试（脚本存在 ≠ 已在当前机器执行）
+ctest --test-dir core/build -R dazzle_updater_macos_install_e2e --output-on-failure   # macOS
+ctest --test-dir core/build -R dazzle_updater_linux_install_e2e --output-on-failure   # Linux
+```

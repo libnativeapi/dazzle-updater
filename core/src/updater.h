@@ -197,12 +197,12 @@ class Updater {
    *   in which case GetErrorMessage() says why.
    *
    * @note Platform availability:
-   * macOS: ✅
-   * Windows: ✅
-   * Linux: ✅
-   * iOS: ✅ (finding an update only; guide the user to the App Store or TestFlight)
-   * Android: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * OHOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
+   * macOS: ✅ (NSURLSession)
+   * Windows: ✅ (WinHTTP)
+   * Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+   * iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
    */
   bool CheckForUpdates();
 
@@ -306,12 +306,12 @@ class Updater {
    *   otherwise, including when the download was cancelled. GetErrorMessage() says why.
    *
    * @note Platform availability:
-   * macOS: ✅
-   * Windows: ✅
-   * Linux: ✅
-   * iOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * Android: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * OHOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
+   * macOS: ✅ (NSURLSession)
+   * Windows: ✅ (WinHTTP)
+   * Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+   * iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
    */
   bool DownloadUpdate();
 
@@ -356,12 +356,12 @@ class Updater {
    *   should keep running, in which case GetErrorMessage() says why.
    *
    * @note Platform availability:
-   * macOS: ✅ (the downloaded zip holds the new .app)
-   * Windows: ✅ (an exe or msi installer runs with the release's installer arguments)
-   * Linux: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * iOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * Android: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * OHOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
+   * macOS: ✅ (zip holding a single `.app` matching CFBundleIdentifier; requires writable parent directory and no App Translocation)
+   * Windows: ✅ (starts `exe` or `msi` via ShellExecuteExW / msiexec with installerArguments; external installer handles replacement and relaunch)
+   * Linux: ✅ (zip holding a single top-level directory containing the running executable; requires system `unzip` and writable parent directory)
+   * iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
    */
   bool InstallUpdate();
 
@@ -379,12 +379,12 @@ class Updater {
    *   otherwise, in which case GetErrorCode() and GetErrorMessage() say why.
    *
    * @note Platform availability:
-   * macOS: ✅
-   * Windows: ✅
-   * Linux: ✅ (opens the official HTTPS page via xdg-open)
-   * iOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * Android: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
-   * OHOS: ❌ (returns false, GetErrorMessage() is "not supported on this platform")
+   * macOS: ✅ (LaunchServices via CoreServices; native store URI with official HTTPS fallback)
+   * Windows: ✅ (ShellExecuteExW; native Microsoft Store URI with official HTTPS fallback)
+   * Linux: ✅ (xdg-open; opens the official HTTPS page)
+   * iOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * Android: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
+   * OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
    */
   bool OpenUpdateStore();
 

@@ -6,11 +6,22 @@ The default source reads dazzle updater's own [release index](../specs/release-i
 optional `AppcastSource` will read Sparkle appcasts. It is a C++17 library with a C ABI
 for bindings.
 
-**Status**: macOS works end to end (check, download, Ed25519 verification, zip install and
-relaunch). The optional built-in interface, `UpdaterUI`, has its macOS windows; Windows,
-Linux, iOS, Android and OHOS answer `"not supported on this platform"` until their
-implementations land ([plan](../specs/updater.md),
-[interface plan](../specs/updater-ui.md)).
+**Platform status**: macOS, Windows, and Linux have desktop implementations; iOS, Android,
+and OHOS currently compile the cross-platform fallback seams (`foundation/*_default.cpp`)
+and report `"not supported on this platform"` (`"unsupported-platform"`). See
+[specs/updater.md](../specs/updater.md) and [specs/updater-ui.md](../specs/updater-ui.md)
+for the full contract.
+
+## Platform Capabilities
+
+| Platform | Check & Download (HTTP) | Install & Package Formats | Open Store | Built-in `UpdaterUI` | Preference Persistence | Optional Dependencies & Host Conditions | Verification Scope |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **macOS** | ✅ `NSURLSession` | ✅ `zip` (single `.app`, `CFBundleIdentifier` check, detached swap + `open` relaunch) | ✅ LaunchServices (`CoreServices`) | ✅ AppKit | ✅ `NSUserDefaults` | `DAZZLE_WITH_UPDATER_UI=ON` links `AppKit`; install needs writable parent dir and no App Translocation | Verified locally via `make test` (`dazzle_updater_tests`, `dazzle_updater_macos_install_e2e`, `test_server.py`, 5 bindings) and `DAZZLE_WITH_UPDATER_UI=OFF`; interactive demos `make demo` / `make swiftui-smoke` exist |
+| **Windows** | ✅ WinHTTP | ✅ `exe`, `msi` (`ShellExecuteExW` / `msiexec /i` + `installerArguments`; external installer owns replacement & relaunch) | ✅ `ShellExecuteExW` | ⚠️ WinUI 3 | ❌ In-memory default (`HKCU` registry persistence not yet implemented) | Built-in UI compiles only when Windows App SDK 1.8 NuGet + `Windows.winmd` + `cppwinrt.exe` are found (`DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON`); requires WinUI 3 host (first check on XAML UI thread, `PerMonitorV2` manifest) | Source & host example (`examples/winui3_updater_ui_example`) exist; must be built and verified on a Windows host (no automated install E2E script in `core/tests/` yet) |
+| **Linux** | ⚠️ `libcurl` | ✅ `zip` (single top-level dir containing running executable; detached swap + restart) | ✅ `xdg-open` (HTTPS fallback) | ⚠️ GTK 4 | ✅ `$XDG_CONFIG_HOME/dazzle/<app>.conf` (kept even without GTK 4) | `libcurl` (`DAZZLE_LINUX_HTTP_AVAILABLE`) required for check/download; `gtk4` (`DAZZLE_LINUX_GTK4_AVAILABLE`) + initialized GTK 4 host main loop required for UI; install needs system `unzip` and writable parent dir | Unit test, E2E script (`dazzle_updater_linux_install_e2e`), demo (`make demo-linux`), and preview tool (`core/tools/updater_ui_preview`) exist; must be executed on a Linux host |
+| **iOS** | ❌ Default fallback | ❌ Default fallback | ❌ Default fallback | ❌ Default fallback | ❌ In-memory default | No `platform/ios/` files yet; all `Updater` actions return `false` (`unsupported-platform`), `UpdaterUI` returns `false` | Not implemented or verified on iOS yet |
+| **Android** | ❌ Default fallback | ❌ Default fallback | ❌ Default fallback | ❌ Default fallback | ❌ In-memory default | No `platform/android/` files yet; all `Updater` actions return `false` (`unsupported-platform`), `UpdaterUI` returns `false` | Not implemented or verified on Android yet |
+| **OHOS** | ❌ Default fallback | ❌ Default fallback | ❌ Default fallback | ❌ Default fallback | ❌ In-memory default | No `platform/ohos/` files yet; all `Updater` actions return `false` (`unsupported-platform`), `UpdaterUI` returns `false` | Not implemented or verified on OHOS yet |
 
 ## Installation
 
@@ -26,7 +37,7 @@ Options:
 | Option | Default | Effect |
 | --- | --- | --- |
 | `DAZZLE_BUILD_SHARED` | `OFF` | Build a shared library instead of a static one |
-| `DAZZLE_WITH_UPDATER_UI` | `ON` | Build `UpdaterUI`'s native windows. `OFF` leaves their implementation, the Markdown renderer and the system UI frameworks out of the library; the entry points stay and answer false, as they do on a platform without windows ([spec](../specs/updater-ui.md)) |
+| `DAZZLE_WITH_UPDATER_UI` | `ON` | Build `UpdaterUI`'s platform windows and preference stores. `OFF` excludes `platform/<os>/updater_ui_*`, the Markdown renderer (`md4c`), and system UI frameworks (`AppKit`, WinUI 3/`windowsapp`/`user32`/`gdi32`, `GTK 4`). The cross-platform state machine, wording table, C ABI, and fallback seams stay compiled with identical symbols: `UpdaterUI::CheckForUpdates*()` returns `false` and preferences remain in memory only ([spec](../specs/updater-ui.md)) |
 
 ## Quick Start
 
@@ -86,16 +97,42 @@ make demo          # from the repository root; or, from core/:
 ./examples/updater_ui_example/demo.sh
 ```
 
-## Tests
+## Tests & Verification
+
+From the repository root:
 
 ```bash
-cd build && ctest --output-on-failure      # unit tests
-cd .. && ./tests/macos_install_e2e.sh ./build/examples/updater_example/updater_example \
-                                      ./build/tests/fixture_signer
+# Generated files, core unit tests, platform E2E (when registered), HTTP scenario tests,
+# C/C++ examples, and all 5 language bindings:
+make test
+
+# Real HTTP scenario suite against updater_example (network, signature, channel/distribution, Accept-Language):
+make test-server-test
 ```
 
-The end-to-end script builds two throwaway application bundles, serves a signed release
-index over HTTP, and checks that version 1.0.0 installs the signed 2.0.0 update in place.
+From `core/`:
+
+```bash
+# Core unit tests (all platforms):
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build -R dazzle_updater_tests --output-on-failure
+
+# Verify DAZZLE_WITH_UPDATER_UI=OFF build (no AppKit / WinUI 3 / GTK 4 / md4c):
+cmake -S . -B build-no-ui -DDAZZLE_WITH_UPDATER_UI=OFF -DBUILD_TESTING=ON
+cmake --build build-no-ui
+ctest --test-dir build-no-ui -R dazzle_updater_tests --output-on-failure
+
+# macOS end-to-end bundle replacement & relaunch (macOS host):
+ctest --test-dir build -R dazzle_updater_macos_install_e2e --output-on-failure
+
+# Linux end-to-end directory replacement & restart (Linux host with libcurl + unzip):
+ctest --test-dir build -R dazzle_updater_linux_install_e2e --output-on-failure
+```
+
+Note the distinction between script presence and execution: `dazzle_updater_macos_install_e2e`
+and `dazzle_updater_linux_install_e2e` only register and run on their respective host OSes,
+and Windows WinUI 3 / installer flows must be compiled and verified on a Windows host.
 
 ## Contributing
 

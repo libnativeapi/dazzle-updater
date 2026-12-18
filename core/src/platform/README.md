@@ -10,29 +10,31 @@ A platform file implements one *seam*, and the seam decides its name:
 | `<seam>_<os>.<ext>` | the platform seam of that name | `../foundation/<seam>.h` |
 
 Every seam has a cross-platform default (`../foundation/<seam>_default.cpp`) that the build
-compiles when this directory has no file for it. So a platform only needs files for the
-behavior it really has: Android, iOS and OHOS are empty today, and Windows is empty until
-its implementation lands ([plan](../../../specs/updater.md)).
+compiles when the platform directory has no file for it — or when an optional dependency
+or `-DDAZZLE_WITH_UPDATER_UI=OFF` filters it out. So a platform only needs files for the
+behavior it really implements: `android/`, `ios/`, and `ohos/` currently have no directory
+or files at all and use all four fallback defaults.
 
 ## What is here
 
-| Platform | Files |
-|---|---|
-| macOS | `http_macos.mm` — NSURLSession transfers; `system_macos.mm` — bundle version, architecture, system version, cache directory, and the zip install with its detached helper; `updater_ui_backend_macos.mm`, `updater_ui_controls_macos.*`, `updater_ui_preferences_macos.mm` — the AppKit windows and `NSUserDefaults` |
-| Linux | `http_linux.cpp` — one blocking GET through libcurl; `system_linux.cpp` — uname architecture, `/etc/os-release` version, XDG cache directory, and the zip install that replaces the application's own directory with a detached helper; `updater_ui_backend_linux.cpp` and `updater_ui_notes_linux.*` — the GTK 4 windows and Markdown → `GtkTextBuffer`; `updater_ui_preferences_linux.cpp` — `$XDG_CONFIG_HOME/dazzle/<application>.conf` |
+| Platform | Files | Optional Dependencies / Fallbacks |
+|---|---|---|
+| **macOS** | `http_macos.mm` (`NSURLSession`); `system_macos.mm` (bundle version/name, arch, OS version, cache dir, `zip` `.app` install with detached helper, `LSOpenCFURLRef` store opening); `updater_ui_backend_macos.mm` (AppKit windows); `updater_ui_preferences_macos.mm` (`NSUserDefaults` + preferred languages) | `DAZZLE_WITH_UPDATER_UI=OFF` excludes both `updater_ui_*` files and `AppKit`, falling back to `updater_ui_backend_default.cpp` and `updater_ui_preferences_default.cpp` (in-memory). |
+| **Windows** | `http_windows.cpp` (WinHTTP); `system_windows.cpp` (`VERSIONINFO` ProductVersion/ProductName, `RtlGetVersion`, `%LOCALAPPDATA%` cache dir, `exe`/`msi` install and store opening via `ShellExecuteExW`); `updater_ui_backend_winui3.cpp` (WinUI 3 windows on the host XAML thread) | `updater_ui_backend_winui3.cpp` compiles only when `DAZZLE_WITH_UPDATER_UI=ON` and Windows App SDK 1.8 + `Windows.winmd` + `cppwinrt.exe` are found (`DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON`). There is **no** `updater_ui_preferences_windows.*` yet, so Windows currently compiles `updater_ui_preferences_default.cpp` (in-memory only). |
+| **Linux** | `http_linux.cpp` (libcurl); `system_linux.cpp` (`uname` arch, `/etc/os-release` version, XDG cache dir, `zip` directory swap with detached helper, `xdg-open` store opening); `updater_ui_backend_linux.cpp` and `updater_ui_notes_linux.{h,cpp}` (GTK 4 windows + Markdown → `GtkTextBuffer`); `updater_ui_preferences_linux.cpp` (`$XDG_CONFIG_HOME/dazzle/<app>.conf`) | `http_linux.cpp` compiles only when `libcurl` is found (`DAZZLE_LINUX_HTTP_AVAILABLE=ON`); without it, `http_default.cpp` takes over and `SystemSupportsCheck()` / `SystemSupportsDownload()` return `false`. GTK 4 files compile only when `DAZZLE_WITH_UPDATER_UI=ON` and `gtk4` is found (`DAZZLE_LINUX_GTK4_AVAILABLE=ON`). Without GTK 4, `updater_ui_preferences_linux.cpp` stays compiled; with `DAZZLE_WITH_UPDATER_UI=OFF`, all `updater_ui_*` files are excluded and preferences become in-memory. |
+| **iOS / Android / OHOS** | *(none yet)* | All four seams compile `foundation/*_default.cpp`: every `Updater` action returns `false` (`unsupported-platform`), `UpdaterUI` returns `false`, and preferences live in memory only. |
 
-`http_linux.cpp` and the two GTK 4 files are compiled only when the build found their
-library (libcurl, GTK 4); without it the cross-platform defaults answer for that seam, so
-a Linux build with neither still links and runs (see `../CMakeLists.txt`).
+## Adding or extending a platform
 
-## Adding a platform
+Provide only the seams the platform implements:
 
-Provide only what the platform implements. For Windows that means, for example:
+- `http_<os>.*` — implements `HttpClient::Impl` and `HttpIsAvailable()` (`../foundation/http.h`)
+- `system_<os>.*` — reports capabilities (`SystemSupportsCheck()`, `SystemSupportsDownload()`,
+  `SystemSupportsInstall()`), host metadata, cache directory, `InstallDownloadedUpdate()`, and
+  `OpenExternalUrl()` (`../foundation/system.h`)
+- `updater_ui_backend_<os>.*` — implements `GetUiBackend()` (`../foundation/updater_ui_backend.h`)
+- `updater_ui_preferences_<os>.*` — implements `GetUiPreferencesStore()` and `UiPreferredLanguages()` (`../foundation/updater_ui_preferences.h`)
 
-- `windows/http_windows.cpp` — WinHTTP, following the contract in `../foundation/http.h`
-- `windows/system_windows.cpp` — `ProductVersion` from VERSIONINFO, the system version from
-  `RtlGetVersion`, a cache directory, and starting an `exe` or `msi` installer
-
-`SystemSupportsCheck()`, `SystemSupportsDownload()` and `SystemSupportsInstall()` say which
-actions the platform reports as available, so a partial implementation is fine: Linux is
-meant to find and download updates without installing them, iOS to find them only.
+Partial implementations are supported: for example, a mobile platform can provide `http_<os>`
+and `system_<os>` with `SystemSupportsCheck() == true` and `OpenExternalUrl()` while leaving
+download, install, and `UpdaterUI` at their defaults.

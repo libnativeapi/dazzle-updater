@@ -481,12 +481,12 @@ public sealed class Updater
     /// </para>
     /// <para>
     /// Platform availability:
-    /// macOS: ✅
-    /// Windows: ✅
-    /// Linux: ✅
-    /// iOS: ✅ (finding an update only; guide the user to the App Store or TestFlight)
-    /// Android: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// OHOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
+    /// macOS: ✅ (NSURLSession)
+    /// Windows: ✅ (WinHTTP)
+    /// Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+    /// iOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// Android: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// OHOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
     /// </para>
     /// </remarks>
     /// <returns>true if the query completed, with or without an update; false if it failed, in which case GetErrorMessage() says why.</returns>
@@ -505,12 +505,12 @@ public sealed class Updater
     /// </para>
     /// <para>
     /// Platform availability:
-    /// macOS: ✅
-    /// Windows: ✅
-    /// Linux: ✅
-    /// iOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// Android: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// OHOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
+    /// macOS: ✅ (NSURLSession)
+    /// Windows: ✅ (WinHTTP)
+    /// Linux: ⚠️ (libcurl; builds without libcurl fall back to the default seam and return false)
+    /// iOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// Android: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// OHOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
     /// </para>
     /// </remarks>
     /// <returns>true if the installer is downloaded and its signature is valid; false otherwise, including when the download was cancelled. GetErrorMessage() says why.</returns>
@@ -542,12 +542,12 @@ public sealed class Updater
     /// </para>
     /// <para>
     /// Platform availability:
-    /// macOS: ✅ (the downloaded zip holds the new .app)
-    /// Windows: ✅ (an exe or msi installer runs with the release's installer arguments)
-    /// Linux: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// iOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// Android: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// OHOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
+    /// macOS: ✅ (zip holding a single <c>.app</c> matching CFBundleIdentifier; requires writable parent directory and no App Translocation)
+    /// Windows: ✅ (starts <c>exe</c> or <c>msi</c> via ShellExecuteExW / msiexec with installerArguments; external installer handles replacement and relaunch)
+    /// Linux: ✅ (zip holding a single top-level directory containing the running executable; requires system <c>unzip</c> and writable parent directory)
+    /// iOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// Android: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// OHOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
     /// </para>
     /// </remarks>
     /// <returns>true if the installer was started; false if it was not and the application should keep running, in which case GetErrorMessage() says why.</returns>
@@ -568,12 +568,12 @@ public sealed class Updater
     /// </para>
     /// <para>
     /// Platform availability:
-    /// macOS: ✅
-    /// Windows: ✅
-    /// Linux: ✅ (opens the official HTTPS page via xdg-open)
-    /// iOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// Android: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
-    /// OHOS: ❌ (returns false, <c>ErrorMessage</c> is "not supported on this platform")
+    /// macOS: ✅ (LaunchServices via CoreServices; native store URI with official HTTPS fallback)
+    /// Windows: ✅ (ShellExecuteExW; native Microsoft Store URI with official HTTPS fallback)
+    /// Linux: ✅ (xdg-open; opens the official HTTPS page)
+    /// iOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// Android: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
+    /// OHOS: ❌ (not yet implemented; returns false with <c>"unsupported-platform"</c>)
     /// </para>
     /// </remarks>
     /// <returns>true if the store page or its official HTTPS fallback was opened; false otherwise, in which case GetErrorCode() and GetErrorMessage() say why.</returns>

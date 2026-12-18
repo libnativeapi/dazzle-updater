@@ -108,27 +108,24 @@ class UpdaterUI {
 
 ## 用户偏好
 
-Updater 不持久化任何状态；`UpdaterUI` 要记住三件属于用户的事，存在平台的用户偏好里，
-随应用走、按用户隔离：
+Updater 不持久化任何状态；`UpdaterUI` 要记住三件属于用户的事（是否自动检查、是否自动下载、跳过的版本），按应用与用户隔离：
 
-| 偏好 | 含义 | macOS（`NSUserDefaults` 标准域） | Windows（`HKCU\Software\{公司名}\{应用名}\dazzle_updater`） | Linux（`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`） |
+| 偏好 | 含义 | macOS（✅ 已实现：`NSUserDefaults` 标准域） | Windows（⏳ 未持久化：当前内存默认；规划 `HKCU\Software\{公司名}\{应用名}\dazzle_updater`） | Linux（✅ 已实现：`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`） |
 |---|---|---|---|---|
-| 自动检查 | 未回答 / 是 / 否 | `DazzleUpdaterAutomaticChecks` | `AutomaticChecks`（DWORD，缺省为未回答） | `AutomaticChecks`（`1`/`0`，缺省为未回答） |
-| 自动下载 | 是 / 否 | `DazzleUpdaterAutomaticDownloads` | `AutomaticDownloads`（DWORD） | `AutomaticDownloads`（`1`/`0`） |
-| 跳过的版本 | 版本号或无 | `DazzleUpdaterSkippedVersion` | `SkippedVersion`（字符串） | `SkippedVersion` |
+| 自动检查 | 未回答 / 是 / 否 | `DazzleUpdaterAutomaticChecks` | `AutomaticChecks`（规划 DWORD） | `AutomaticChecks`（`1`/`0`，缺省为未回答） |
+| 自动下载 | 是 / 否 | `DazzleUpdaterAutomaticDownloads` | `AutomaticDownloads`（规划 DWORD） | `AutomaticDownloads`（`1`/`0`） |
+| 跳过的版本 | 版本号或无 | `DazzleUpdaterSkippedVersion` | `SkippedVersion`（规划字符串） | `SkippedVersion` |
 
 macOS 首次读写时会迁移旧前缀的偏好键；新键已存在时以新值为准，并删除旧键，避免清除设置后旧值再次生效。
 
-公司名、应用名取自主程序 VERSIONINFO 的 CompanyName、ProductName；Linux 没有这类应用元数据，
-所以文件名取可执行文件的名字（应用自己的设置放在别处）。三个平台都按应用隔离：回答过一个程序的
-用户，没有回答过下一个。
-
 读写走内部的一条缝（`src/foundation/updater_ui_preferences.h`）：`platform/<os>/updater_ui_preferences_<os>.*`
-给这个平台的存储，没有该文件的平台用跨平台默认实现，把回答留在内存里——一次运行内的行为相同，
-进程退出后不保留。macOS 的存储是应用自己的 `NSUserDefaults` 标准域，Windows 的存储是注册表，
-键名就是上表列出的三个；Linux 的存储是一个 `[updater-ui]` 组、`key=value` 行的文件
-（`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`，缺省即 `~/.config/dazzle/<应用名>.conf`），
-不依赖 GSettings 或 dconf，所以只链接库、不建 GTK 界面的应用也照样记得住回答。
+提供平台持久化存储，没有该文件的平台编译跨平台默认实现（`foundation/updater_ui_preferences_default.cpp`），
+把回答留在内存中——同一次运行内行为一致，但进程退出后不保留（`UiPreferredLanguages()` 也返回空列表，文案回退为英文）。
+
+- **macOS**：已实现 `updater_ui_preferences_macos.mm`（`NSUserDefaults` 标准域）；当以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 构建时，该文件随 `updater_ui_*` 一并被剔除，偏好退回内存默认实现。
+- **Windows**：当前尚未实现 `updater_ui_preferences_windows.*`，因此**不论是否启用 WinUI 3 窗口，偏好目前都只保存在内存中**，进程退出后不保留；若宿主需要跨重启记住用户同意，可自行持久化并在启动时写回 `SetAutomaticChecksEnabled()`（后续落地 `HKCU` 注册表实现，公司名/应用名取自 `VERSIONINFO`）。
+- **Linux**：已实现 `updater_ui_preferences_linux.cpp`（`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`，缺省 `~/.config/dazzle/<应用名>.conf`，文件名取可执行文件名），不依赖 GSettings、dconf 或 GTK 4。因此 `DAZZLE_WITH_UPDATER_UI=ON` 且缺少 GTK 4 时，偏好仍持久化落盘；仅当显式以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 裁掉整个 UI 模块时，才退回内存默认实现。
+- **iOS / Android / OHOS**：无平台文件，均使用跨平台内存默认实现。
 
 典型用法：
 
@@ -459,17 +456,19 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
 
 `CheckForUpdates()` 与 `CheckForUpdatesInBackground()` 的注释带 `@note Platform availability:` 块：
 
-| 平台 | 可用 | 说明 |
-|---|---|---|
-| macOS | ✅ | AppKit |
-| Windows | ✅ | WinUI 3 窗口（要求宿主是 WinUI 3 应用，窗口画在它的 XAML 线程上） |
-| Linux | ✅ | GTK 4 窗口；要求应用本身是 GTK 应用（模块画在应用的 GTK 主循环上），构建时找不到 GTK 4 的构建返回 false |
-| iOS | ❌ | 应用应引导用户去 App Store / TestFlight |
-| Android | ❌ | |
-| OHOS | ❌ | |
+| 平台 | 窗口可用性 | 偏好持久化 | 可选依赖、宿主前提与回退行为 | 已验证范围 |
+|---|---|---|---|---|
+| macOS | ✅ AppKit | ✅ `NSUserDefaults` | `DAZZLE_WITH_UPDATER_UI=OFF` 时排除 AppKit 与偏好实现，窗口返回 `false`，偏好退回内存 | 本机已通过跨平台状态机/文案/偏好单测、`DAZZLE_WITH_UPDATER_UI=OFF` 构建；桌面交互有 `make demo`、`make swiftui-smoke` 与预览工具 |
+| Windows | ⚠️ WinUI 3 | ❌ 内存默认（`HKCU` 待实现） | 构建时需检测到 Windows App SDK 1.8 NuGet + `Windows.winmd` + `cppwinrt.exe`（`DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON`），否则退回空后端返回 `false`；运行时要求 WinUI 3 宿主（首次检查在 XAML UI 线程、清单声明 `PerMonitorV2`） | 已实现 `updater_ui_backend_winui3.cpp` 与 `examples/winui3_updater_ui_example`；需在 Windows 主机编译并运行验证 |
+| Linux | ⚠️ GTK 4 | ✅ XDG 配置文件 | 构建时需 `pkg-config` 找到 `gtk4`（`DAZZLE_LINUX_GTK4_AVAILABLE=ON`），运行时要求宿主已初始化 GTK 4 主循环，否则返回 `false`；仅缺 GTK 4 时偏好文件实现仍保留，显式 `DAZZLE_WITH_UPDATER_UI=OFF` 时退回内存 | 仓库已有 `updater_ui_backend_linux.cpp`、`make demo-linux` 与预览工具；需在 Linux 主机执行验证 |
+| iOS | ❌ 默认回退 | ❌ 内存默认 | 无平台文件，编译默认实现，入口返回 `false` | 未实现，未在 iOS 验证 |
+| Android | ❌ 默认回退 | ❌ 内存默认 | 无平台文件，编译默认实现，入口返回 `false` | 未实现，未在 Android 验证 |
+| OHOS | ❌ 默认回退 | ❌ 内存默认 | 无平台文件，编译默认实现，入口返回 `false` | 未实现，未在 OHOS 验证 |
 
-❌ 的平台返回 false，不显示任何东西。裁掉模块的构建（`DAZZLE_WITH_UPDATER_UI=OFF`）返回同样的
-false，所以应用不需要为"这个平台没有界面"和"这个构建没有界面"分别写代码。
+❌ 的平台返回 `false`，不显示任何东西。裁掉模块的构建（`-DDAZZLE_WITH_UPDATER_UI=OFF`）排除所有
+`platform/<os>/updater_ui_*`、Markdown 渲染器（`src/markdown/` 与 `third_party/md4c`）和平台 UI 库，
+由 `updater_ui_backend_default.cpp` 与 `updater_ui_preferences_default.cpp` 接管，同时保留跨平台状态机、
+文案表与全部 C ABI 符号，所以应用不需要为"这个平台没有界面"和"这个构建没有界面"分别写代码。
 
 ## 实现分层
 
@@ -504,34 +503,33 @@ src/platform/linux/updater_ui_notes_linux.*              Markdown → GtkTextBuf
   C ABI 始终编译，所以两种构建导出的符号相同。
 - macOS 的窗口这一份按 ARC 编译（`-fobjc-arc`，只对这两个文件设置）；库的其余 ObjC++ 部分仍是
   手动管理。
-- 链接依赖：macOS 在 `DAZZLE_WITH_UPDATER_UI=ON` 时增加 `-framework AppKit`；Windows 增加
-  `user32`、`gdi32`、`shell32`、`d2d1`、`dwrite`、`dwmapi`、`uiautomationcore`。裁掉 UI 的构建
-  完全不链接这些系统库。Linux 在 `DAZZLE_WITH_UPDATER_UI=ON` 且找到 GTK 4 时增加 GTK 4 的
-  编译与链接参数，找不到 GTK 4 就退回默认界面实现（返回 false）；libcurl 同理只影响 HTTP 缝。
-- 模块自己的线程：一条工作线程按队列跑 Updater 的三个阻塞动作（同时只有一个），下载期间它不阻塞
+- 链接依赖：macOS 在 `DAZZLE_WITH_UPDATER_UI=ON` 时增加 `-framework AppKit`；Windows 在
+  `DAZZLE_WITH_UPDATER_UI=ON` 且 `DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON` 时生成 C++/WinRT 投影并链接
+  `windowsapp`、Windows App SDK 组件库以及 `user32`、`gdi32`；Linux 在 `DAZZLE_WITH_UPDATER_UI=ON`
+  且 `DAZZLE_LINUX_GTK4_AVAILABLE=ON` 时链接 `PkgConfig::GTK4`。`DAZZLE_WITH_UPDATER_UI=OFF` 时
+  上述 UI 框架与 `md4c` 均不参与编译和链接。
+- 模块自己的线程：一条工作线程按队列跑 Updater 的阻塞动作（同时只有一个），下载期间它不阻塞
   等待，而是每 100 ms 把进度画一次；平台层再把每次绘制投递到自己的 UI 线程（macOS 主线程）。
 
 ## 落地步骤
 
-前提：[updater.md](updater.md) 的 macOS 实现已完成。
+前提：[updater.md](updater.md) 的对应平台 HTTP 与系统缝已完成。
 
-1. ✅ 跨平台层：状态机与文案表，用一个记录调用的假 `Impl` 做单元测试（覆盖每条状态转换）。
-   `core/tests/updater_ui_test.cpp` 用脚本化的 Updater 替身与记录型 backend 跑完整流程，
-   `updater_ui_content_test.cpp` 直接检查每个状态画出来的内容。
-2. ⏳ Markdown → HTML（macOS 用）已完成并有单测；RTF（Windows 用）随 Windows 实现一起做。
-3. ✅ `updater_ui.h` 加入 `API_HEADERS`，`./codegen` 重新生成 C ABI 与四个 binding；
-   `DAZZLE_WITH_UPDATER_UI` 开关与两条缝的默认实现同时落地，其余平台走默认实现。
-4. ✅ macOS 实现：两个 NSWindow 与询问窗口、窗口切换、`NSApp terminate`、`NSUserDefaults` 偏好。
-   `core/tools/updater_ui_preview/` 是一个手动编译的开发工具，把每个状态截成 PNG 与 prototype
-   对照（用法见该目录的 README）。
-5. ⏳ Windows 实现：Win32 窗口 + Direct2D 自绘的 Fluent 控件 + UI Automation + 注册表偏好，
-   以及 Markdown → RTF。
-6. ✅ Linux 界面：`platform/linux/updater_ui_backend_linux.cpp`（GTK 4 的三个窗口）、
-   `updater_ui_notes_linux.*`（Markdown → `GtkTextBuffer`）与 `updater_ui_preferences_linux.cpp`
-   （`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`）。预览工具
-   `core/tools/updater_ui_preview/updater_ui_preview_linux.cpp` 把每个状态渲染成 PNG；
-   `examples/updater_ui_example/demo_linux.sh` 起本地签名 feed 走完整轮次。
-7. ✅ C++ 示例：`core/examples/updater_ui_example` 是一个 macOS 应用 bundle，`demo.sh`（`make demo`）
-   起一个本地签名 feed 并运行它，可以点完整个流程，包括"安装更新"把示例 bundle 原地替换成新版本
-   再重启。⏳ 各 binding 与 Flutter 示例补上内置界面的用法
-   （`examples/flutter_updater_example` 的"检查更新…"按钮）。
+1. ✅ 跨平台层：状态机（含独立版下载安装与商店版打开商店分支）、文案表与主题色校验，均由
+   `core/tests/updater_ui_test.cpp` 与 `core/tests/updater_ui_content_test.cpp` 单元测试覆盖。
+2. ✅ Markdown 渲染：macOS 使用 `src/markdown/markdown_html.cpp`（有 `markdown_test.cpp` 单测）与
+   Foundation Markdown 排版；Windows 在 WinUI 3 后端内直接经 `md4c` 渲染进 `RichTextBlock`；Linux 在
+   `updater_ui_notes_linux.cpp` 经 `md4c` 渲染进 `GtkTextBuffer`。
+3. ✅ `updater_ui.h` 加入 `API_HEADERS`，`./codegen` 生成 C ABI 与五种语言绑定；
+   `DAZZLE_WITH_UPDATER_UI=OFF` 构建与两条缝的默认实现已在 macOS 实测通过。
+4. ✅ macOS 实现：`updater_ui_backend_macos.mm`、`updater_ui_preferences_macos.mm`（含单测
+   `updater_ui_preferences_macos_test.mm`）、`core/tools/updater_ui_preview/` 与
+   `core/examples/updater_ui_example/demo.sh`（`make demo`）。
+5. ⚠️ Windows 实现：`platform/windows/updater_ui_backend_winui3.cpp`（WinUI 3 窗口与宿主 XAML 线程调度）与
+   `examples/winui3_updater_ui_example/` 已落地，需在 Windows 主机验证；`updater_ui_preferences_windows.*`
+   （`HKCU` 注册表偏好与系统首选语言）尚未实现，目前使用内存默认实现。
+6. ✅ Linux 界面：`platform/linux/updater_ui_backend_linux.cpp`、`updater_ui_notes_linux.*`、
+   `updater_ui_preferences_linux.cpp`、预览工具与 `examples/updater_ui_example/demo_linux.sh`（`make demo-linux`）
+   均已落地，需在具备 GTK 4 的 Linux 主机执行验证。
+7. ✅ 桌面示例：`core/examples/updater_ui_example`（macOS / Linux）、`examples/swiftui_updater_example`、
+   `examples/winui3_updater_ui_example`、`examples/mygo_updater_example` 与 `examples/flutter_updater_example`。
