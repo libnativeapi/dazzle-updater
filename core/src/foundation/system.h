@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -53,9 +54,38 @@ std::string AppVersionFromPlatform();
 /// has set none of its own.
 std::string AppNameFromPlatform();
 
+/// Stable identity of the running application for per-app cache isolation and cross-process
+/// coordination (for example bundle identifier on macOS or canonical executable path on
+/// Windows/Linux); "" when the platform cannot tell.
+std::string AppIdentityFromPlatform();
+
+/// Current installation target of the running application (for example `.app` bundle path
+/// on macOS, executable path on Windows, application directory on Linux); "" when unknown.
+std::string InstallTargetFromPlatform();
+
 /// A directory dazzle_updater may write downloads into, without a trailing separator; created
 /// when missing. "" when the platform provides none.
 std::string DownloadDirectory();
+
+enum class FileLockStatus {
+  kAcquired,
+  kBusy,
+  kError,
+};
+
+/// Cross-process OS file lock (flock on POSIX, LockFileEx on Windows). Automatically
+/// released on destruction or if the owning process terminates unexpectedly.
+class FileLock {
+ public:
+  virtual ~FileLock() = default;
+};
+
+/// Non-blocking cross-process file lock on `path` (creates the file when missing).
+/// When `exclusive` is true, blocks both readers and writers; when false, acquires a shared
+/// lock so concurrent cleanup will not remove an in-use staged asset.
+FileLockStatus TryAcquireFileLock(const std::string& path, bool exclusive,
+                                  std::unique_ptr<FileLock>* lock_out,
+                                  std::string* error = nullptr);
 
 /// Starts the installer of a downloaded update whose signature the caller has already
 /// verified. `format` is "zip", "exe" or "msi" and `installer_arguments` the release's

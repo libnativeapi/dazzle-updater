@@ -1,13 +1,16 @@
 #include "test_support.h"
 
+#include "../src/ed25519.h"
 #include "../src/foundation/system.h"
 #include "../src/release_index_source.h"
 #include "../src/store_target.h"
+#include "../src/update_cache.h"
 #include "../src/update_source.h"
 #include "../src/updater.h"
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -25,8 +28,12 @@ using dazzle_updater::UpdateSource;
 
 namespace {
 
-// RFC 8032, section 7.1, test 1: a real key, so the configuration checks pass.
+// RFC 8032, section 7.1, test 1: the empty message.
 const char* const kPublicKey = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+// RFC 8032, section 7.1, test 2: the one-byte message "r" (0x72).
+const char* const kPublicKey2 = "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=";
+const char* const kSignature2 =
+    "kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==";
 
 /// In-memory UpdateSource for testing Updater's channel/distribution/store flows without network.
 class FakeUpdateSource final : public UpdateSource {
@@ -67,6 +74,7 @@ FakeUpdateSource& FakeSource() {
 /// The state these tests expect the singleton to start each test in.
 void ResetUpdater() {
   SetExternalUrlOpenerForTesting(nullptr);
+  dazzle_updater::SetUpdateCacheOverridesForTesting({});
   Updater& updater = Updater::GetInstance();
   updater.SetSource("");
   updater.SetCurrentVersion("1.0.0");
@@ -77,6 +85,37 @@ void ResetUpdater() {
   updater.SetStoreUrl("");
   ReleaseIndexSource::GetInstance().SetUrl("");
   ReleaseIndexSource::GetInstance().SetAcceptLanguage("");
+}
+
+class ScopedTempDir {
+ public:
+  explicit ScopedTempDir(const std::string& label) {
+    static int seq = 0;
+    path_ = std::filesystem::temp_directory_path() /
+            ("dazzle-updater-test-" + label + "-" + std::to_string(++seq));
+    std::error_code ec;
+    std::filesystem::remove_all(path_, ec);
+    std::filesystem::create_directories(path_, ec);
+  }
+  ~ScopedTempDir() {
+    dazzle_updater::SetUpdateCacheOverridesForTesting({});
+    std::error_code ec;
+    std::filesystem::remove_all(path_, ec);
+  }
+  std::string str() const { return path_.u8string(); }
+  const std::filesystem::path& path() const { return path_; }
+
+ private:
+  std::filesystem::path path_;
+};
+
+bool WriteBytes(const std::string& path, const std::string& content) {
+  std::ofstream out(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return false;
+  }
+  out.write(content.data(), static_cast<std::streamsize>(content.size()));
+  return out.good();
 }
 
 }  // namespace
@@ -380,4 +419,287 @@ DAZZLE_TEST(installer_independently_rejects_unsupported_format) {
   EXPECT_FALSE(installed);
   EXPECT_EQ(error_code, std::string("installer"));
   EXPECT_FALSE(error.empty());
+}
+
+DAZZLE_TEST(cache_isolates_by_app_identity_and_target_asset) {
+  ScopedTempDir temp("cache-isolation");
+
+  dazzle_updater::AssetCacheDescriptor app_a;
+  app_a.app_identity = "bundle:com.example.app-a";
+  app_a.version = "2.0.0";
+  app_a.channel = "stable";
+  app_a.distribution = "standalone";
+  app_a.platform = "macos";
+  app_a.arch = "arm64";
+  app_a.format = "zip";
+  app_a.download_url = "https://cdn.example.com/update.zip";
+  app_a.signature = kSignature2;
+  app_a.file_name = "update.zip";
+
+  dazzle_updater::AssetCacheDescriptor app_b = app_a;
+  app_b.app_identity = "bundle:com.example.app-b";
+
+  dazzle_updater::AssetCacheDescriptor app_a_beta = app_a;
+  app_a_beta.channel = "beta";
+  app_a_beta.version = "2.1.0-beta.1";
+
+  const auto paths_a = dazzle_updater::ComputeAssetCachePaths(temp.str(), app_a);
+  const auto paths_b = dazzle_updater::ComputeAssetCachePaths(temp.str(), app_b);
+  const auto paths_a_beta = dazzle_updater::ComputeAssetCachePaths(temp.str(), app_a_beta);
+
+  // Two apps downloading the exact same package filename get separate app directories and locks.
+  EXPECT_TRUE(paths_a.app_dir != paths_b.app_dir);
+  EXPECT_TRUE(paths_a.app_lock_path != paths_b.app_lock_path);
+  EXPECT_TRUE(paths_a.package_path != paths_b.package_path);
+
+  // Same app downloading two assets with the same filename gets separate asset directories.
+  EXPECT_EQ(paths_a.app_dir, paths_a_beta.app_dir);
+  EXPECT_TRUE(paths_a.asset_key != paths_a_beta.asset_key);
+  EXPECT_TRUE(paths_a.package_path != paths_a_beta.package_path);
+}
+
+DAZZLE_TEST(pre_install_verification_rejects_missing_tampered_and_target_mismatch) {
+  if (!dazzle_updater::SystemSupportsDownload() || !dazzle_updater::SystemSupportsInstall()) {
+    return;
+  }
+  ResetUpdater();
+  ScopedTempDir temp("pre-install-verify");
+  const std::string target_a = (temp.path() / "AppA.target").u8string();
+  const std::string target_b = (temp.path() / "AppB.target").u8string();
+  EXPECT_TRUE(WriteBytes(target_a, "app-a"));
+  EXPECT_TRUE(WriteBytes(target_b, "app-b"));
+
+  std::string current_identity = "exe:" + target_a;
+  std::string current_target = target_a;
+  std::string last_staged_path;
+  int install_calls = 0;
+
+  dazzle_updater::UpdateCacheOverrides overrides;
+  overrides.base_directory = [&temp]() { return temp.str(); };
+  overrides.app_identity = [&current_identity]() { return current_identity; };
+  overrides.install_target = [&current_target]() { return current_target; };
+  overrides.download = [&last_staged_path](const std::string&, const std::string& dest,
+                                           const dazzle_updater::HttpProgress& progress) {
+    dazzle_updater::HttpResult r;
+    if (!WriteBytes(dest, "r")) {
+      r.ok = false;
+      r.error = "write failed";
+      r.error_code = "permission";
+      return r;
+    }
+    if (progress) {
+      progress(1, 1);
+    }
+    last_staged_path = dest;
+    r.ok = true;
+    r.status_code = 200;
+    return r;
+  };
+  overrides.install = [&install_calls](const std::string&, const std::string&, const std::string&,
+                                       std::string*, std::string*) {
+    ++install_calls;
+    return true;
+  };
+  dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+  Updater& updater = Updater::GetInstance();
+  updater.SetSource("test-fake");
+  updater.SetCurrentVersion("1.0.0");
+  updater.SetPublicKey(kPublicKey2);
+
+  FakeUpdateSource& fake = FakeSource();
+  fake.ok = true;
+  fake.found = true;
+  fake.release = Release{};
+  fake.release.version = "2.0.0";
+  fake.release.download_url = "https://cdn.example.com/update.zip";
+  fake.release.signature = kSignature2;
+  fake.release.format = "zip";
+  fake.release.size = 1;
+
+  auto stage_fresh = [&]() {
+    current_identity = "exe:" + target_a;
+    current_target = target_a;
+    updater.SetPublicKey(kPublicKey2);
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_TRUE(updater.DownloadUpdate());
+    EXPECT_TRUE(updater.IsUpdateDownloaded());
+  };
+
+  // Compute where the verified package lands for assertions/tampering.
+  auto staged_package_path = [&]() {
+    const std::string suffix = ".part";
+    return last_staged_path.substr(0, last_staged_path.size() - suffix.size());
+  };
+
+  // 1. Happy path: staged package is intact and target matches -> installer invoked once.
+  stage_fresh();
+  EXPECT_TRUE(updater.InstallUpdate());
+  EXPECT_EQ(install_calls, 1);
+
+  // 2. Missing package before handoff -> package-missing, installer NOT invoked.
+  stage_fresh();
+  {
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::u8path(staged_package_path()), ec);
+  }
+  install_calls = 0;
+  EXPECT_FALSE(updater.InstallUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("package-missing"));
+  EXPECT_EQ(install_calls, 0);
+  EXPECT_FALSE(updater.IsUpdateDownloaded());
+
+  // 3. Package tampered on disk before handoff -> signature, installer NOT invoked.
+  stage_fresh();
+  EXPECT_TRUE(WriteBytes(staged_package_path(), "X"));
+  install_calls = 0;
+  EXPECT_FALSE(updater.InstallUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("signature"));
+  EXPECT_EQ(install_calls, 0);
+  EXPECT_FALSE(updater.IsUpdateDownloaded());
+
+  // 4. Target path changed after download -> target-mismatch, installer NOT invoked.
+  stage_fresh();
+  current_target = target_b;
+  install_calls = 0;
+  EXPECT_FALSE(updater.InstallUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("target-mismatch"));
+  EXPECT_EQ(install_calls, 0);
+  EXPECT_FALSE(updater.IsUpdateDownloaded());
+
+  // 5. staged.json metadata tampered -> target-mismatch, installer NOT invoked.
+  stage_fresh();
+  {
+    const std::filesystem::path meta =
+        std::filesystem::u8path(staged_package_path()).parent_path() / "staged.json";
+    EXPECT_TRUE(WriteBytes(meta.u8string(), R"({"schema":1,"appIdentity":"other"})"));
+  }
+  install_calls = 0;
+  EXPECT_FALSE(updater.InstallUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("target-mismatch"));
+  EXPECT_EQ(install_calls, 0);
+
+  // 6. Signing public key changed after download -> signature, installer NOT invoked.
+  stage_fresh();
+  updater.SetPublicKey(kPublicKey);
+  install_calls = 0;
+  EXPECT_FALSE(updater.InstallUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("signature"));
+  EXPECT_EQ(install_calls, 0);
+
+  ResetUpdater();
+}
+
+DAZZLE_TEST(download_cancel_contention_and_in_use_asset_protection) {
+  if (!dazzle_updater::SystemSupportsDownload() || !dazzle_updater::SystemSupportsInstall()) {
+    return;
+  }
+  ResetUpdater();
+  ScopedTempDir temp("lock-and-prune");
+  const std::string target_a = (temp.path() / "AppA.target").u8string();
+  EXPECT_TRUE(WriteBytes(target_a, "app-a"));
+
+  bool cancel_next = false;
+  int download_calls = 0;
+  int install_calls = 0;
+
+  dazzle_updater::UpdateCacheOverrides overrides;
+  overrides.base_directory = [&temp]() { return temp.str(); };
+  overrides.app_identity = [&target_a]() { return "exe:" + target_a; };
+  overrides.install_target = [&target_a]() { return target_a; };
+  overrides.download = [&cancel_next, &download_calls](
+                           const std::string&, const std::string& dest,
+                           const dazzle_updater::HttpProgress& progress) {
+    ++download_calls;
+    dazzle_updater::HttpResult r;
+    WriteBytes(dest, "partial");
+    if (cancel_next) {
+      Updater::GetInstance().CancelDownload();
+      if (progress && !progress(1, 2)) {
+        r.ok = false;
+        r.error = "download cancelled";
+        r.error_code = "cancelled";
+        return r;
+      }
+    }
+    WriteBytes(dest, "r");
+    if (progress) {
+      progress(1, 1);
+    }
+    r.ok = true;
+    r.status_code = 200;
+    return r;
+  };
+  overrides.install = [&install_calls](const std::string&, const std::string&, const std::string&,
+                                       std::string*, std::string*) {
+    ++install_calls;
+    return true;
+  };
+  dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+  Updater& updater = Updater::GetInstance();
+  updater.SetSource("test-fake");
+  updater.SetCurrentVersion("1.0.0");
+  updater.SetPublicKey(kPublicKey2);
+
+  FakeUpdateSource& fake = FakeSource();
+  fake.ok = true;
+  fake.found = true;
+  fake.release = Release{};
+  fake.release.version = "2.0.0";
+  fake.release.download_url = "https://cdn.example.com/update.zip";
+  fake.release.signature = kSignature2;
+  fake.release.format = "zip";
+  fake.release.size = 1;
+
+  // 1. Cancel removes .part, releases app lock, and lets an immediate retry succeed.
+  EXPECT_TRUE(updater.CheckForUpdates());
+  cancel_next = true;
+  EXPECT_FALSE(updater.DownloadUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("cancelled"));
+  cancel_next = false;
+  EXPECT_TRUE(updater.DownloadUpdate());
+  EXPECT_TRUE(updater.IsUpdateDownloaded());
+
+  // 2. Exclusive app lock contention blocks InstallUpdate() with "busy" without clearing state.
+  dazzle_updater::AssetCacheDescriptor desc;
+  desc.app_identity = "exe:" + target_a;
+  desc.version = "2.0.0";
+  desc.channel = "stable";
+  desc.distribution = "standalone";
+  desc.platform = dazzle_updater::SystemName();
+  desc.arch = dazzle_updater::SystemArch();
+  desc.format = "zip";
+  desc.download_url = "https://cdn.example.com/update.zip";
+  desc.signature = kSignature2;
+  desc.file_name = "update.zip";
+  const auto paths = dazzle_updater::ComputeAssetCachePaths(temp.str(), desc);
+  {
+    std::unique_ptr<dazzle_updater::FileLock> external_lock;
+    EXPECT_EQ(dazzle_updater::TryAcquireFileLock(paths.app_lock_path, true, &external_lock),
+              dazzle_updater::FileLockStatus::kAcquired);
+    EXPECT_FALSE(updater.InstallUpdate());
+    EXPECT_EQ(updater.GetErrorCode(), std::string("busy"));
+    EXPECT_EQ(install_calls, 0);
+    EXPECT_TRUE(updater.IsUpdateDownloaded());
+  }
+  // Once released, InstallUpdate() succeeds.
+  EXPECT_TRUE(updater.InstallUpdate());
+  EXPECT_EQ(install_calls, 1);
+
+  // 3. Exclusive app lock contention blocks DownloadUpdate() with "busy" before any HTTP transfer.
+  EXPECT_TRUE(updater.CheckForUpdates());
+  download_calls = 0;
+  {
+    std::unique_ptr<dazzle_updater::FileLock> external_lock;
+    EXPECT_EQ(dazzle_updater::TryAcquireFileLock(paths.app_lock_path, true, &external_lock),
+              dazzle_updater::FileLockStatus::kAcquired);
+    EXPECT_FALSE(updater.DownloadUpdate());
+    EXPECT_EQ(updater.GetErrorCode(), std::string("busy"));
+    EXPECT_EQ(download_calls, 0);
+  }
+  EXPECT_TRUE(updater.DownloadUpdate());
+  EXPECT_EQ(download_calls, 1);
+
+  ResetUpdater();
 }

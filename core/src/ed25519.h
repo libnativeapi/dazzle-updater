@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 // Internal Ed25519 signature verification for installers, on top of Monocypher (see
@@ -66,5 +67,21 @@ bool DecodeBase64(const std::string& text, std::string* bytes);
  * @return The Base64 text.
  */
 std::string EncodeBase64(const std::string& bytes);
+
+/**
+ * @brief Computes the lowercase hex SHA-512 digest of `data`.
+ */
+std::string ComputeSha512Hex(const std::string& data);
+
+/**
+ * @brief Streams `path` in fixed-size chunks and computes its lowercase hex SHA-512 digest.
+ *
+ * @param path UTF-8 path to the file.
+ * @param hex_out Receives the 128-character lowercase hex digest on success.
+ * @param size_out Optional; receives the exact byte count read on success.
+ * @return true when the file could be opened and read to EOF without error.
+ */
+bool ComputeFileSha512Hex(const std::string& path, std::string* hex_out,
+                          int64_t* size_out = nullptr);
 
 }  // namespace dazzle_updater

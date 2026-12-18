@@ -3,8 +3,12 @@
 #import <CoreServices/CoreServices.h>
 #import <Foundation/Foundation.h>
 
+#include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 
+#include <cerrno>
+#include <cstring>
 #include <string>
 
 namespace dazzle_updater {
@@ -183,6 +187,91 @@ std::string AppNameFromPlatform() {
     name = ToUtf8([[NSProcessInfo processInfo] processName]);
   }
   return name;
+}
+
+std::string AppIdentityFromPlatform() {
+  const std::string identifier = BundleIdentifier();
+  if (!identifier.empty()) {
+    return "bundle:" + identifier;
+  }
+  const std::string executable = ToUtf8([[NSBundle mainBundle] executablePath]);
+  if (!executable.empty()) {
+    return "exe:" + executable;
+  }
+  return AppNameFromPlatform();
+}
+
+std::string InstallTargetFromPlatform() {
+  NSString* bundle_path = [[NSBundle mainBundle] bundlePath];
+  if (bundle_path && [bundle_path hasSuffix:@".app"]) {
+    return ToUtf8(bundle_path);
+  }
+  const std::string executable = ToUtf8([[NSBundle mainBundle] executablePath]);
+  if (!executable.empty()) {
+    return executable;
+  }
+  return ToUtf8(bundle_path);
+}
+
+namespace {
+
+class PosixFileLock final : public FileLock {
+ public:
+  explicit PosixFileLock(int fd) : fd_(fd) {}
+  ~PosixFileLock() override {
+    if (fd_ >= 0) {
+      flock(fd_, LOCK_UN);
+      close(fd_);
+    }
+  }
+
+ private:
+  int fd_ = -1;
+};
+
+}  // namespace
+
+FileLockStatus TryAcquireFileLock(const std::string& path, bool exclusive,
+                                  std::unique_ptr<FileLock>* lock_out, std::string* error) {
+  if (lock_out != nullptr) {
+    lock_out->reset();
+  }
+  if (path.empty()) {
+    if (error != nullptr) {
+      *error = "empty lock path";
+    }
+    return FileLockStatus::kError;
+  }
+  const int fd = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  if (fd < 0) {
+    if (error != nullptr) {
+      *error = std::string("cannot open lock file: ") + std::strerror(errno);
+    }
+    return FileLockStatus::kError;
+  }
+  const int operation = (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB;
+  int rc = 0;
+  do {
+    rc = flock(fd, operation);
+  } while (rc != 0 && errno == EINTR);
+  if (rc != 0) {
+    const int saved = errno;
+    close(fd);
+    if (saved == EWOULDBLOCK || saved == EAGAIN) {
+      return FileLockStatus::kBusy;
+    }
+    if (error != nullptr) {
+      *error = std::string("cannot lock file: ") + std::strerror(saved);
+    }
+    return FileLockStatus::kError;
+  }
+  if (lock_out != nullptr) {
+    *lock_out = std::make_unique<PosixFileLock>(fd);
+  } else {
+    flock(fd, LOCK_UN);
+    close(fd);
+  }
+  return FileLockStatus::kAcquired;
 }
 
 std::string DownloadDirectory() {

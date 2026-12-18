@@ -219,6 +219,12 @@ DAZZLE_TEST(updater_ui_content_names_the_error_and_explains_it_by_code) {
       {"signature",
        "The update isn’t signed correctly, so it wasn’t installed. Try again later, or contact the "
        "developer."},
+      {"package-missing",
+       "The downloaded update package is no longer available. Check for updates and download it "
+       "again."},
+      {"target-mismatch",
+       "The application location or identity changed after the update was downloaded. Check for "
+       "updates and try again."},
       {"permission",
        "Test App can’t be replaced. Allow Test App to modify apps in System Settings › Privacy & "
        "Security › App Management, or use an account that can."},

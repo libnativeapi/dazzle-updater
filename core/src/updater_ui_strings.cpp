@@ -39,6 +39,12 @@ const UiStrings kEnglish = {
     /* error_signature */
     "The update isn’t signed correctly, so it wasn’t installed. Try again later, or contact the "
     "developer.",
+    /* error_package_missing */
+    "The downloaded update package is no longer available. Check for updates and download it "
+    "again.",
+    /* error_target_mismatch */
+    "The application location or identity changed after the update was downloaded. Check for "
+    "updates and try again.",
     /* error_permission */
     "{0} can’t be replaced. Allow {0} to modify apps in System Settings › Privacy & Security › App "
     "Management, or use an account that can.",
@@ -97,6 +103,8 @@ const UiStrings kSimplifiedChinese = {
     /* error_invalid_index */ "更新信息的格式不正确。请稍后再试，或联系开发者。",
     /* error_unsupported_format */ "可用更新的安装包格式不受当前系统支持。请稍后再试，或联系开发者。",
     /* error_signature */ "更新包的签名无效，已停止安装。请稍后再试，或联系开发者。",
+    /* error_package_missing */ "已下载的更新包已丢失，请重新检查并下载更新。",
+    /* error_target_mismatch */ "更新目标与已下载的安装包不匹配，已停止安装。请重新检查更新后再试。",
     /* error_permission */
     "没有权限替换 {0}。请在\"系统设置 → 隐私与安全性 → App 管理\"中允许 {0} 修改应用，或以有权限的"
     "账户运行。",

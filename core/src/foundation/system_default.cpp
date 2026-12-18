@@ -48,8 +48,24 @@ std::string AppNameFromPlatform() {
   return "";
 }
 
+std::string AppIdentityFromPlatform() {
+  return "";
+}
+
+std::string InstallTargetFromPlatform() {
+  return "";
+}
+
 std::string DownloadDirectory() {
   return "";
+}
+
+FileLockStatus TryAcquireFileLock(const std::string&, bool, std::unique_ptr<FileLock>*,
+                                  std::string* error) {
+  if (error != nullptr) {
+    *error = kUnsupported;
+  }
+  return FileLockStatus::kError;
 }
 
 bool InstallDownloadedUpdate(const std::string&, const std::string&, const std::string&,

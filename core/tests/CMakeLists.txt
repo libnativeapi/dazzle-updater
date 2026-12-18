@@ -20,6 +20,9 @@ set(DAZZLE_TEST_SOURCES
 if(DAZZLE_WITH_UPDATER_UI)
   list(APPEND DAZZLE_TEST_SOURCES markdown_test.cpp)
 endif()
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+  list(APPEND DAZZLE_TEST_SOURCES update_cache_multiprocess_test.cpp)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND DAZZLE_WITH_UPDATER_UI)
   enable_language(OBJCXX)
   list(APPEND DAZZLE_TEST_SOURCES updater_ui_preferences_macos_test.mm)
@@ -31,6 +34,14 @@ endif()
 add_executable(dazzle_updater_tests ${DAZZLE_TEST_SOURCES})
 
 target_link_libraries(dazzle_updater_tests PRIVATE dazzle_updater)
+
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+  add_executable(update_cache_lock_helper update_cache_lock_helper.cpp)
+  target_link_libraries(update_cache_lock_helper PRIVATE dazzle_updater)
+  add_dependencies(dazzle_updater_tests update_cache_lock_helper)
+  target_compile_definitions(dazzle_updater_tests PRIVATE
+    DAZZLE_CACHE_LOCK_HELPER_PATH="$<TARGET_FILE:update_cache_lock_helper>")
+endif()
 
 if(WIN32 AND DAZZLE_WITH_UPDATER_UI)
   # Separate helper binary copied under unique temporary executable names by the Windows

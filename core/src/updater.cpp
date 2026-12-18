@@ -4,9 +4,11 @@
 #include "foundation/http.h"
 #include "foundation/system.h"
 #include "store_target.h"
+#include "update_cache.h"
 #include "update_source.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace dazzle_updater {
@@ -60,6 +62,11 @@ std::string FileNameFromUrl(const std::string& url) {
 
 }  // namespace
 
+struct Updater::StagedState {
+  StagedUpdateRecord record;
+  std::unique_ptr<FileLock> asset_lock;
+};
+
 Updater::Updater() = default;
 
 Updater::~Updater() = default;
@@ -77,6 +84,7 @@ void Updater::ClearResultLocked() {
   update_distribution_.clear();
   update_action_.clear();
   update_platform_.clear();
+  update_arch_.clear();
   update_release_notes_.clear();
   update_release_notes_url_.clear();
   update_download_url_.clear();
@@ -88,6 +96,7 @@ void Updater::ClearResultLocked() {
   update_size_ = 0;
   update_downloaded_ = false;
   downloaded_path_.clear();
+  staged_state_.reset();
   download_progress_ = 0.0;
   cancel_requested_ = false;
   error_message_.clear();
@@ -266,6 +275,7 @@ bool Updater::CheckForUpdates() {
     update_distribution_ = query.distribution;
     update_action_ = is_store ? "open-store" : "install";
     update_platform_ = query.platform;
+    update_arch_ = query.arch;
     update_release_notes_ = release.release_notes;
     update_release_notes_url_ = release.release_notes_url;
     if (is_store) {
@@ -343,6 +353,7 @@ bool Updater::DownloadUpdate() {
   std::string url;
   std::string signature;
   std::string public_key;
+  AssetCacheDescriptor descriptor;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (action_running_) {
@@ -383,6 +394,7 @@ bool Updater::DownloadUpdate() {
     }
     update_downloaded_ = false;
     downloaded_path_.clear();
+    staged_state_.reset();
     download_progress_ = 0.0;
     cancel_requested_ = false;
     error_message_.clear();
@@ -390,23 +402,60 @@ bool Updater::DownloadUpdate() {
     url = update_download_url_;
     signature = update_signature_;
     public_key = public_key_;
+    descriptor.version = update_version_;
+    descriptor.channel = update_channel_;
+    descriptor.distribution = update_distribution_;
+    descriptor.platform = update_platform_;
+    descriptor.arch = update_arch_;
+    descriptor.format = update_format_;
+    descriptor.download_url = update_download_url_;
+    descriptor.signature = update_signature_;
+    descriptor.file_name = FileNameFromUrl(url);
     action_running_ = true;
   }
   ActionScope scope(mutex_, action_running_);
 
-  std::string directory;
+  std::string base_directory;
   try {
-    directory = DownloadDirectory();
+    base_directory = CurrentCacheBaseDirectory();
+    descriptor.app_identity = CurrentAppIdentity();
+    descriptor.install_target = CurrentInstallTarget();
   } catch (...) {
-    directory.clear();
+    base_directory.clear();
   }
-  if (directory.empty()) {
+  if (base_directory.empty()) {
     std::lock_guard<std::mutex> lock(mutex_);
     error_message_ = "the platform provides no download directory";
     error_code_ = "permission";
     return false;
   }
-  const std::string path = directory + "/" + FileNameFromUrl(url);
+
+  const AssetCachePaths cache_paths = ComputeAssetCachePaths(base_directory, descriptor);
+  std::string dir_error;
+  if (!EnsureAssetCacheDirectories(cache_paths, &dir_error)) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_message_ = dir_error.empty() ? "cannot create update cache directory" : dir_error;
+    error_code_ = "permission";
+    return false;
+  }
+
+  // Acquire per-application cross-process lock so only one instance updates at a time.
+  std::unique_ptr<FileLock> app_lock;
+  std::string lock_error;
+  const FileLockStatus lock_status =
+      TryAcquireFileLock(cache_paths.app_lock_path, /*exclusive=*/true, &app_lock, &lock_error);
+  if (lock_status == FileLockStatus::kBusy) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_message_ = "another instance of this application is already updating";
+    error_code_ = "busy";
+    return false;
+  }
+  if (lock_status != FileLockStatus::kAcquired) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_message_ = lock_error.empty() ? "cannot lock update cache" : lock_error;
+    error_code_ = "permission";
+    return false;
+  }
 
   auto progress = [this](int64_t received, int64_t total) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -420,13 +469,15 @@ bool Updater::DownloadUpdate() {
 
   HttpResult response;
   try {
-    response = HttpClient::GetInstance().Get(url, path, progress);
+    response = PerformPackageDownload(url, cache_paths.part_path, progress);
   } catch (...) {
     response.ok = false;
     response.error = "the download failed unexpectedly";
     response.error_code = "network";
   }
   if (!response.ok) {
+    std::error_code rm_ec;
+    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
     std::lock_guard<std::mutex> lock(mutex_);
     download_progress_ = 0.0;
     error_message_ = response.error.empty() ? "the download failed" : response.error;
@@ -436,22 +487,91 @@ bool Updater::DownloadUpdate() {
 
   bool verified = false;
   try {
-    verified = VerifyFileSignature(public_key, signature, path);
+    verified = VerifyFileSignature(public_key, signature, cache_paths.part_path);
   } catch (...) {
     verified = false;
   }
   if (!verified) {
+    std::error_code rm_ec;
+    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
     std::lock_guard<std::mutex> lock(mutex_);
     download_progress_ = 0.0;
     error_message_ = "the downloaded update does not match its signature";
     error_code_ = "signature";
-    std::remove(path.c_str());
     return false;
   }
 
+  std::string sha512;
+  int64_t actual_size = 0;
+  if (!ComputeFileSha512Hex(cache_paths.part_path, &sha512, &actual_size)) {
+    std::error_code rm_ec;
+    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
+    std::lock_guard<std::mutex> lock(mutex_);
+    download_progress_ = 0.0;
+    error_message_ = "cannot hash the downloaded update package";
+    error_code_ = "permission";
+    return false;
+  }
+
+  std::string stage_error;
+  if (!StageVerifiedPartFile(cache_paths.part_path, cache_paths.package_path, sha512, actual_size,
+                             &stage_error)) {
+    std::error_code rm_ec;
+    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
+    std::lock_guard<std::mutex> lock(mutex_);
+    download_progress_ = 0.0;
+    error_message_ = stage_error.empty() ? "cannot stage verified update package" : stage_error;
+    error_code_ = "permission";
+    return false;
+  }
+
+  auto staged = std::make_unique<StagedState>();
+  staged->record.app_identity = descriptor.app_identity;
+  staged->record.install_target = descriptor.install_target;
+  staged->record.version = descriptor.version;
+  staged->record.channel = descriptor.channel;
+  staged->record.distribution = descriptor.distribution;
+  staged->record.format = descriptor.format;
+  staged->record.download_url = descriptor.download_url;
+  staged->record.signature = descriptor.signature;
+  staged->record.public_key = public_key;
+  staged->record.file_name = descriptor.file_name;
+  staged->record.size = actual_size;
+  staged->record.sha512 = sha512;
+  staged->record.package_path = cache_paths.package_path;
+  staged->record.metadata_path = cache_paths.metadata_path;
+  staged->record.asset_lock_path = cache_paths.asset_lock_path;
+  staged->record.app_lock_path = cache_paths.app_lock_path;
+
+  std::string meta_error;
+  if (!WriteStagedUpdateMetadata(staged->record, &meta_error)) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    download_progress_ = 0.0;
+    error_message_ = meta_error.empty() ? "cannot write staged update metadata" : meta_error;
+    error_code_ = "permission";
+    return false;
+  }
+
+  // Hold a shared lock on this staged asset so concurrent cleanup from another instance
+  // cannot delete it while this process still holds it ready for installation.
+  std::string asset_lock_error;
+  if (TryAcquireFileLock(cache_paths.asset_lock_path, /*exclusive=*/false, &staged->asset_lock,
+                         &asset_lock_error) != FileLockStatus::kAcquired) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    download_progress_ = 0.0;
+    error_message_ =
+        asset_lock_error.empty() ? "cannot protect staged update package" : asset_lock_error;
+    error_code_ = "permission";
+    return false;
+  }
+
+  // Prune old unlocked asset directories belonging to this application only.
+  PruneUnusedAssets(cache_paths.app_dir, cache_paths.asset_key);
+
   std::lock_guard<std::mutex> lock(mutex_);
   update_downloaded_ = true;
-  downloaded_path_ = path;
+  downloaded_path_ = cache_paths.package_path;
+  staged_state_ = std::move(staged);
   download_progress_ = 1.0;
   return true;
 }
@@ -472,8 +592,11 @@ bool Updater::IsUpdateDownloaded() const {
 }
 
 bool Updater::InstallUpdate() {
-  std::string path;
+  StagedUpdateRecord staged_record;
+  std::string current_public_key;
+  std::string current_signature;
   std::string format;
+  std::string version;
   std::string installer_arguments;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -482,7 +605,7 @@ bool Updater::InstallUpdate() {
       error_code_ = "busy";
       return false;
     }
-    if (!update_downloaded_) {
+    if (!update_downloaded_ || !staged_state_) {
       error_message_ = "there is no downloaded update to install";
       error_code_ = "no-update";
       return false;
@@ -494,18 +617,54 @@ bool Updater::InstallUpdate() {
     }
     error_message_.clear();
     error_code_.clear();
-    path = downloaded_path_;
+    staged_record = staged_state_->record;
+    current_public_key = public_key_;
+    current_signature = update_signature_;
     format = update_format_;
+    version = update_version_;
     installer_arguments = update_installer_arguments_;
     action_running_ = true;
   }
   ActionScope scope(mutex_, action_running_);
 
+  // Acquire the per-application cross-process lock before pre-install verification and handoff.
+  std::unique_ptr<FileLock> app_lock;
+  std::string lock_error;
+  const FileLockStatus lock_status =
+      TryAcquireFileLock(staged_record.app_lock_path, /*exclusive=*/true, &app_lock, &lock_error);
+  if (lock_status == FileLockStatus::kBusy) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_message_ = "another instance of this application is already updating";
+    error_code_ = "busy";
+    return false;
+  }
+  if (lock_status != FileLockStatus::kAcquired) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_message_ = lock_error.empty() ? "cannot lock update cache" : lock_error;
+    error_code_ = "permission";
+    return false;
+  }
+
+  std::string verify_error;
+  std::string verify_code;
+  if (!VerifyStagedUpdateForInstall(staged_record, current_public_key, current_signature, format,
+                                    version, &verify_error, &verify_code)) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    update_downloaded_ = false;
+    downloaded_path_.clear();
+    staged_state_.reset();
+    download_progress_ = 0.0;
+    error_message_ = verify_error.empty() ? "staged update verification failed" : verify_error;
+    error_code_ = verify_code.empty() ? "signature" : verify_code;
+    return false;
+  }
+
   std::string error;
   std::string error_code;
   bool installed = false;
   try {
-    installed = InstallDownloadedUpdate(path, format, installer_arguments, &error, &error_code);
+    installed = PerformPackageInstall(staged_record.package_path, format, installer_arguments,
+                                      &error, &error_code);
   } catch (...) {
     installed = false;
     error = "the installer failed unexpectedly";

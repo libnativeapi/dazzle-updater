@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include <cwctype>
 #include <string>
 #include <vector>
 
@@ -202,6 +203,85 @@ std::string AppNameFromPlatform() {
     path = path.substr(0, dot);
   }
   return Narrow(path);
+}
+
+std::string AppIdentityFromPlatform() {
+  std::wstring path = ExecutablePath();
+  if (!path.empty()) {
+    for (wchar_t& ch : path) {
+      ch = static_cast<wchar_t>(std::towlower(ch));
+    }
+    return "exe:" + Narrow(path);
+  }
+  return AppNameFromPlatform();
+}
+
+std::string InstallTargetFromPlatform() {
+  return Narrow(ExecutablePath());
+}
+
+namespace {
+
+class WindowsFileLock final : public FileLock {
+ public:
+  explicit WindowsFileLock(HANDLE handle) : handle_(handle) {}
+  ~WindowsFileLock() override {
+    if (handle_ != INVALID_HANDLE_VALUE) {
+      OVERLAPPED overlapped = {};
+      UnlockFileEx(handle_, 0, MAXDWORD, MAXDWORD, &overlapped);
+      CloseHandle(handle_);
+    }
+  }
+
+ private:
+  HANDLE handle_ = INVALID_HANDLE_VALUE;
+};
+
+}  // namespace
+
+FileLockStatus TryAcquireFileLock(const std::string& path, bool exclusive,
+                                  std::unique_ptr<FileLock>* lock_out, std::string* error) {
+  if (lock_out != nullptr) {
+    lock_out->reset();
+  }
+  if (path.empty()) {
+    if (error != nullptr) {
+      *error = "empty lock path";
+    }
+    return FileLockStatus::kError;
+  }
+  const std::wstring wide = Widen(path);
+  const HANDLE handle = CreateFileW(
+      wide.c_str(), GENERIC_READ | GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) {
+    if (error != nullptr) {
+      *error = "cannot open lock file (error " + std::to_string(GetLastError()) + ")";
+    }
+    return FileLockStatus::kError;
+  }
+  OVERLAPPED overlapped = {};
+  const DWORD flags =
+      (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0u) | LOCKFILE_FAIL_IMMEDIATELY;
+  if (!LockFileEx(handle, flags, 0, MAXDWORD, MAXDWORD, &overlapped)) {
+    const DWORD code = GetLastError();
+    CloseHandle(handle);
+    if (code == ERROR_LOCK_VIOLATION) {
+      return FileLockStatus::kBusy;
+    }
+    if (error != nullptr) {
+      *error = "cannot lock file (error " + std::to_string(code) + ")";
+    }
+    return FileLockStatus::kError;
+  }
+  if (lock_out != nullptr) {
+    *lock_out = std::make_unique<WindowsFileLock>(handle);
+  } else {
+    UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &overlapped);
+    CloseHandle(handle);
+  }
+  return FileLockStatus::kAcquired;
 }
 
 std::string DownloadDirectory() {

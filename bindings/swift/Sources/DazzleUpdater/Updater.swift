@@ -282,11 +282,12 @@ public final class Updater: Sendable {
     /// The error code of the last failed action.
     ///
     /// A stable string, so an interface can pick text for the reason: "busy" (another
-    /// action is in progress), "unsupported-platform", "no-update" (the action was called
-    /// before the state it needs), "unknown-source" (`source` named a source that is not
-    /// registered), "invalid-version" (the current version does not follow the version
-    /// syntax), "invalid-channel", "invalid-distribution", "network", "invalid-index",
-    /// "unsupported-format", "signature", "cancelled", "permission", "app-location",
+    /// action or another instance of this application is updating), "unsupported-platform",
+    /// "no-update" (the action was called before the state it needs), "unknown-source"
+    /// (`source` named a source that is not registered), "invalid-version" (the current
+    /// version does not follow the version syntax), "invalid-channel",
+    /// "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
+    /// "package-missing", "target-mismatch", "cancelled", "permission", "app-location",
     /// "installer", "invalid-store-target" or "store-open". New codes may be added; existing
     /// codes keep their meaning.
     ///
@@ -348,11 +349,13 @@ public final class Updater: Sendable {
 
     /// Start installing the downloaded update.
     ///
-    /// Blocks until the installer has been started. The caller must quit the process as
-    /// soon as this returns true: the installer waits for this process to exit, then
-    /// replaces the application and starts it again (on Windows the installer decides
-    /// whether to start it). dazzle_updater never quits the application itself, so that each UI
-    /// framework can run its own shutdown, saving documents and closing windows.
+    /// Re-verifies the staged package (existence, target identity, metadata, digest and
+    /// Ed25519 signature) while holding the per-application cross-process lock, then starts
+    /// the platform installer. Blocks until the installer has been started. The caller must
+    /// quit the process as soon as this returns true: the installer waits for this process to
+    /// exit, then replaces the application and starts it again (on Windows the installer
+    /// decides whether to start it). dazzle_updater never quits the application itself, so
+    /// that each UI framework can run its own shutdown, saving documents and closing windows.
     ///
     /// Returns true if the installer was started; false if it was not and the application
     ///   should keep running, in which case `errorMessage` says why.

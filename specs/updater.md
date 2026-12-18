@@ -184,7 +184,14 @@ bool IsUpdateDownloaded() const;
 ```
 
 **签名是强制的。** 未设置公钥、`Release` 没有签名、或签名不匹配，`DownloadUpdate()`
-都返回 false 并删除文件。更新器是远程代码执行的通道，不提供关闭校验的开关。
+都返回 false 并删除临时文件。更新器是远程代码执行的通道，不提供关闭校验的开关。
+
+**缓存隔离与跨进程互斥：**
+- 下载文件按应用身份（macOS 为 `CFBundleIdentifier` 或可执行路径，Windows/Linux 为规范化可执行路径）与目标资产指纹（版本、渠道、分发平台、系统、架构、格式、URL、签名）隔离存放在 `<DownloadDirectory()>/apps/<app-scope>/assets/<asset-key>/` 下，不同应用或不同版本下载同名安装包互不影响。
+- 下载先写入 `.part` 临时文件，验签通过后原子移动至正式文件名并写入 `staged.json` 元数据；同一应用的多进程通过操作系统文件锁（POSIX `flock` / Windows `LockFileEx`）互斥，争用时直接返回 `busy`，进程异常退出时由操作系统自动释放锁。
+- 正在等待安装的实例对已验签资产目录持有共享锁（`asset.lock`），并发清理只删除无进程占用的过期资产和残留 `.part` 文件，不会删除其他实例仍在使用的安装包。
+
+**安装前复验：** `InstallUpdate()` 在移交平台安装器前先获取应用级跨进程锁，并复核当前应用身份与安装目标、待用包文件、`staged.json` 元数据、文件 SHA-512 摘要与 Ed25519 签名；缺失返回 `package-missing`，内容变化或公钥/签名不匹配返回 `signature`，目标变化或元数据不匹配返回 `target-mismatch`，均停止移交并清除已就绪状态。
 
 #### 安装
 
@@ -224,7 +231,7 @@ std::string GetErrorCode() const;
 
 | 错误码 | 含义 | 可能出现在 |
 |---|---|---|
-| `busy` | 另一个动作进行中（`"another operation is in progress"`） | 全部 |
+| `busy` | 另一个动作进行中，或同一应用的另一个实例正在执行更新 | 全部 |
 | `unsupported-platform` | 本平台不支持该动作 | 全部 |
 | `no-update` | 顺序不对：没有可下载的更新，或没有已下载的更新 | 下载、安装 |
 | `unknown-source` | `SetSource()` 指定的名字没有注册 | 检查 |
@@ -234,7 +241,9 @@ std::string GetErrorCode() const;
 | `network` | 无法连接、超时、HTTP 错误 | 检查、下载 |
 | `invalid-index` | 数据源格式不正确或 `schema` 不受支持 | 检查 |
 | `unsupported-format` | 发现兼容平台与系统的新版本，但所有匹配安装包格式均不受本机安装器支持 | 检查 |
-| `signature` | 未设置公钥、没有签名或签名不匹配 | 下载 |
+| `signature` | 未设置公钥、没有签名、签名不匹配，或安装前复验发现包内容变化 | 下载、安装 |
+| `package-missing` | 安装前复验发现已下载的待用包已丢失 | 安装 |
+| `target-mismatch` | 安装前复验发现应用身份、安装目标或待用包元数据不匹配 | 安装 |
 | `cancelled` | 被 `CancelDownload()` 中止 | 下载 |
 | `permission` | 没有权限写入或替换应用 | 安装 |
 | `app-location` | 应用在只读、临时或被系统转移（App Translocation）的位置运行 | 安装 |

@@ -4,8 +4,10 @@
 #include <stdint.h>
 
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <vector>
 
 extern "C" {
 #include "../third_party/monocypher/monocypher-ed25519.h"
@@ -163,7 +165,7 @@ bool VerifySignature(const std::string& public_key, const std::string& signature
 
 bool VerifyFileSignature(const std::string& public_key, const std::string& signature,
                          const std::string& path) {
-  std::ifstream file(path, std::ios::binary);
+  std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
   if (!file) {
     return false;
   }
@@ -173,6 +175,59 @@ bool VerifyFileSignature(const std::string& public_key, const std::string& signa
     return false;
   }
   return VerifySignature(public_key, signature, data);
+}
+
+namespace {
+
+std::string BytesToLowerHex(const uint8_t* bytes, size_t count) {
+  static const char kHex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(count * 2);
+  for (size_t i = 0; i < count; ++i) {
+    out.push_back(kHex[(bytes[i] >> 4) & 0x0F]);
+    out.push_back(kHex[bytes[i] & 0x0F]);
+  }
+  return out;
+}
+
+}  // namespace
+
+std::string ComputeSha512Hex(const std::string& data) {
+  uint8_t digest[64];
+  crypto_sha512(digest, reinterpret_cast<const uint8_t*>(data.data()), data.size());
+  return BytesToLowerHex(digest, sizeof(digest));
+}
+
+bool ComputeFileSha512Hex(const std::string& path, std::string* hex_out, int64_t* size_out) {
+  std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
+  if (!file) {
+    return false;
+  }
+  crypto_sha512_ctx ctx;
+  crypto_sha512_init(&ctx);
+  std::vector<char> buffer(64 * 1024);
+  int64_t total = 0;
+  while (file) {
+    file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    const std::streamsize got = file.gcount();
+    if (got > 0) {
+      crypto_sha512_update(&ctx, reinterpret_cast<const uint8_t*>(buffer.data()),
+                           static_cast<size_t>(got));
+      total += static_cast<int64_t>(got);
+    }
+  }
+  if (file.bad()) {
+    return false;
+  }
+  uint8_t digest[64];
+  crypto_sha512_final(&ctx, digest);
+  if (hex_out != nullptr) {
+    *hex_out = BytesToLowerHex(digest, sizeof(digest));
+  }
+  if (size_out != nullptr) {
+    *size_out = total;
+  }
+  return true;
 }
 
 }  // namespace dazzle_updater

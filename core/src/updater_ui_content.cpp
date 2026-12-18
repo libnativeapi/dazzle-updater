@@ -68,6 +68,12 @@ std::string ErrorText(const UiStrings& strings, const std::string& code, const s
   if (code == "signature") {
     return strings.error_signature;
   }
+  if (code == "package-missing") {
+    return strings.error_package_missing;
+  }
+  if (code == "target-mismatch") {
+    return strings.error_target_mismatch;
+  }
   if (code == "permission") {
     return Format(strings.error_permission, {app_name});
   }
