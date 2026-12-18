@@ -29,12 +29,22 @@ namespace DazzleUpdater;
 /// only module in dazzle_updater that owns a thread.
 /// </para>
 /// <para>
-/// What the user answers is remembered by the preferences seam: <c>NSUserDefaults</c> on macOS
-/// and `$XDG_CONFIG_HOME/dazzle/
+/// What the user answers is remembered by the preferences seam: <c>NSUserDefaults</c> on macOS,
+/// `HKCU
+/// \
+/// {Company}
+/// \
+/// {App}
+/// _updater<c> (or </c>HKCU
+/// \
+/// {App}
+/// _updater`
+/// without <c>CompanyName</c>) on Windows, and `$XDG_CONFIG_HOME/dazzle/
 /// &lt;app
-/// &gt;.conf` on Linux; Windows, iOS, Android, OHOS, and any
-/// build with <c>-DDAZZLE_WITH_UPDATER_UI=OFF</c> currently use the cross-platform in-memory
-/// default (answers last for the current process only). Updater itself persists nothing.
+/// &gt;.conf` on Linux;
+/// iOS, Android, OHOS, and any build with <c>-DDAZZLE_WITH_UPDATER_UI=OFF</c> use the
+/// cross-platform in-memory default (answers last for the current process only). Updater
+/// itself persists nothing.
 /// </para>
 /// <para>
 /// Building without the module: configure with <c>-DDAZZLE_WITH_UPDATER_UI=OFF</c>. The
@@ -280,7 +290,12 @@ public sealed class UpdaterUI
     /// <para>
     /// Platform availability:
     /// macOS: ✅ (clears the keys in <c>NSUserDefaults</c>; in-memory only when <c>DAZZLE_WITH_UPDATER_UI=OFF</c>)
-    /// Windows: ⚠️ (clears in-memory answers only; registry persistence is not yet implemented)
+    /// Windows: ✅ (clears the values in `HKCU
+    /// \
+    /// {Company}
+    /// \
+    /// {App}
+    /// _updater<c>; in-memory only when </c>DAZZLE_WITH_UPDATER_UI=OFF`)
     /// Linux: ✅ (rewrites `$XDG_CONFIG_HOME/dazzle/
     /// &lt;app
     /// &gt;.conf<c>; in-memory only when </c>DAZZLE_WITH_UPDATER_UI=OFF`)

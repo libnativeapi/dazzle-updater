@@ -24,10 +24,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND DAZZLE_WITH_UPDATER_UI)
   enable_language(OBJCXX)
   list(APPEND DAZZLE_TEST_SOURCES updater_ui_preferences_macos_test.mm)
 endif()
+if(WIN32 AND DAZZLE_WITH_UPDATER_UI)
+  list(APPEND DAZZLE_TEST_SOURCES updater_ui_preferences_windows_test.cpp)
+endif()
 
 add_executable(dazzle_updater_tests ${DAZZLE_TEST_SOURCES})
 
 target_link_libraries(dazzle_updater_tests PRIVATE dazzle_updater)
+
+if(WIN32 AND DAZZLE_WITH_UPDATER_UI)
+  # Separate helper binary copied under unique temporary executable names by the Windows
+  # preferences test to verify cross-process persistence and per-application isolation.
+  add_executable(updater_ui_preferences_windows_helper updater_ui_preferences_windows_helper.cpp)
+  target_link_libraries(updater_ui_preferences_windows_helper PRIVATE dazzle_updater)
+  add_dependencies(dazzle_updater_tests updater_ui_preferences_windows_helper)
+  target_compile_definitions(dazzle_updater_tests PRIVATE
+    DAZZLE_WIN_PREFS_HELPER_PATH="$<TARGET_FILE:updater_ui_preferences_windows_helper>")
+endif()
 
 add_test(NAME dazzle_updater_tests COMMAND dazzle_updater_tests)
 

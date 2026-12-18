@@ -344,6 +344,10 @@ elseif(WIN32)
     # WinHTTP for the HTTP seam, version.lib for the executable's VERSIONINFO, shell32 for
     # the installer launch (system_windows.cpp).
     target_link_libraries(dazzle_updater PUBLIC kernel32 winhttp version shell32)
+    # Windows Registry APIs for UpdaterUI's preferences seam; excluded when UI is OFF.
+    if(DAZZLE_WITH_UPDATER_UI)
+        target_link_libraries(dazzle_updater PUBLIC advapi32)
+    endif()
     # C++/WinRT wants C++20 (or /await), and the projections come from the Windows App SDK
     # payload. Only the backend files take the newer mode: the rest of core is C++17.
     if(DAZZLE_WITH_UPDATER_UI AND DAZZLE_WINDOWS_WINUI3_AVAILABLE)

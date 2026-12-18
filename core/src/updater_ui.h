@@ -26,10 +26,12 @@ namespace dazzle_updater {
  * any thread. Linux requires an initialized GTK 4 host and its main loop. This is the
  * only module in dazzle_updater that owns a thread.
  *
- * What the user answers is remembered by the preferences seam: `NSUserDefaults` on macOS
- * and `$XDG_CONFIG_HOME/dazzle/<app>.conf` on Linux; Windows, iOS, Android, OHOS, and any
- * build with `-DDAZZLE_WITH_UPDATER_UI=OFF` currently use the cross-platform in-memory
- * default (answers last for the current process only). Updater itself persists nothing.
+ * What the user answers is remembered by the preferences seam: `NSUserDefaults` on macOS,
+ * `HKCU\Software\{Company}\{App}\dazzle_updater` (or `HKCU\Software\{App}\dazzle_updater`
+ * without `CompanyName`) on Windows, and `$XDG_CONFIG_HOME/dazzle/<app>.conf` on Linux;
+ * iOS, Android, OHOS, and any build with `-DDAZZLE_WITH_UPDATER_UI=OFF` use the
+ * cross-platform in-memory default (answers last for the current process only). Updater
+ * itself persists nothing.
  *
  * Typical usage:
  * @code
@@ -241,7 +243,7 @@ class UpdaterUI {
    *
    * @note Platform availability:
    * macOS: ✅ (clears the keys in `NSUserDefaults`; in-memory only when `DAZZLE_WITH_UPDATER_UI=OFF`)
-   * Windows: ⚠️ (clears in-memory answers only; registry persistence is not yet implemented)
+   * Windows: ✅ (clears the values in `HKCU\Software\{Company}\{App}\dazzle_updater`; in-memory only when `DAZZLE_WITH_UPDATER_UI=OFF`)
    * Linux: ✅ (rewrites `$XDG_CONFIG_HOME/dazzle/<app>.conf`; in-memory only when `DAZZLE_WITH_UPDATER_UI=OFF`)
    * iOS: ⚠️ (clears in-memory answers of this process)
    * Android: ⚠️ (clears in-memory answers of this process)

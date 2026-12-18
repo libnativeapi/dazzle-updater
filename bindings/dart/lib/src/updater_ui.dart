@@ -24,12 +24,22 @@ import 'ffi_string.dart';
 /// any thread. Linux requires an initialized GTK 4 host and its main loop. This is the
 /// only module in dazzle_updater that owns a thread.
 ///
-/// What the user answers is remembered by the preferences seam: `NSUserDefaults` on macOS
-/// and `$XDG_CONFIG_HOME/dazzle/
+/// What the user answers is remembered by the preferences seam: `NSUserDefaults` on macOS,
+/// `HKCU
+/// \
+/// {Company}
+/// \
+/// {App}
+/// _updater` (or `HKCU
+/// \
+/// {App}
+/// _updater`
+/// without `CompanyName`) on Windows, and `$XDG_CONFIG_HOME/dazzle/
 /// <app
-/// >.conf` on Linux; Windows, iOS, Android, OHOS, and any
-/// build with `-DDAZZLE_WITH_UPDATER_UI=OFF` currently use the cross-platform in-memory
-/// default (answers last for the current process only). Updater itself persists nothing.
+/// >.conf` on Linux;
+/// iOS, Android, OHOS, and any build with `-DDAZZLE_WITH_UPDATER_UI=OFF` use the
+/// cross-platform in-memory default (answers last for the current process only). Updater
+/// itself persists nothing.
 ///
 /// Building without the module: configure with `-DDAZZLE_WITH_UPDATER_UI=OFF`. The
 /// platform window backends, platform preference stores, the Markdown renderer (and md4c),
@@ -210,7 +220,12 @@ final class UpdaterUI {
   ///
   /// Platform availability:
   /// macOS: ✅ (clears the keys in `NSUserDefaults`; in-memory only when `DAZZLE_WITH_UPDATER_UI=OFF`)
-  /// Windows: ⚠️ (clears in-memory answers only; registry persistence is not yet implemented)
+  /// Windows: ✅ (clears the values in `HKCU
+  /// \
+  /// {Company}
+  /// \
+  /// {App}
+  /// _updater`; in-memory only when `DAZZLE_WITH_UPDATER_UI=OFF`)
   /// Linux: ✅ (rewrites `$XDG_CONFIG_HOME/dazzle/
   /// <app
   /// >.conf`; in-memory only when `DAZZLE_WITH_UPDATER_UI=OFF`)

@@ -110,11 +110,11 @@ class UpdaterUI {
 
 Updater 不持久化任何状态；`UpdaterUI` 要记住三件属于用户的事（是否自动检查、是否自动下载、跳过的版本），按应用与用户隔离：
 
-| 偏好 | 含义 | macOS（✅ 已实现：`NSUserDefaults` 标准域） | Windows（⏳ 未持久化：当前内存默认；规划 `HKCU\Software\{公司名}\{应用名}\dazzle_updater`） | Linux（✅ 已实现：`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`） |
+| 偏好 | 含义 | macOS（✅ 已实现：`NSUserDefaults` 标准域） | Windows（✅ 已实现：`HKCU\Software\{公司名}\{应用名}\dazzle_updater`） | Linux（✅ 已实现：`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`） |
 |---|---|---|---|---|
-| 自动检查 | 未回答 / 是 / 否 | `DazzleUpdaterAutomaticChecks` | `AutomaticChecks`（规划 DWORD） | `AutomaticChecks`（`1`/`0`，缺省为未回答） |
-| 自动下载 | 是 / 否 | `DazzleUpdaterAutomaticDownloads` | `AutomaticDownloads`（规划 DWORD） | `AutomaticDownloads`（`1`/`0`） |
-| 跳过的版本 | 版本号或无 | `DazzleUpdaterSkippedVersion` | `SkippedVersion`（规划字符串） | `SkippedVersion` |
+| 自动检查 | 未回答 / 是 / 否 | `DazzleUpdaterAutomaticChecks` | `AutomaticChecks`（DWORD `1`/`0`，缺省为未回答） | `AutomaticChecks`（`1`/`0`，缺省为未回答） |
+| 自动下载 | 是 / 否 | `DazzleUpdaterAutomaticDownloads` | `AutomaticDownloads`（DWORD `1`/`0`） | `AutomaticDownloads`（`1`/`0`） |
+| 跳过的版本 | 版本号或无 | `DazzleUpdaterSkippedVersion` | `SkippedVersion`（`REG_SZ`） | `SkippedVersion` |
 
 macOS 首次读写时会迁移旧前缀的偏好键；新键已存在时以新值为准，并删除旧键，避免清除设置后旧值再次生效。
 
@@ -123,7 +123,7 @@ macOS 首次读写时会迁移旧前缀的偏好键；新键已存在时以新�
 把回答留在内存中——同一次运行内行为一致，但进程退出后不保留（`UiPreferredLanguages()` 也返回空列表，文案回退为英文）。
 
 - **macOS**：已实现 `updater_ui_preferences_macos.mm`（`NSUserDefaults` 标准域）；当以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 构建时，该文件随 `updater_ui_*` 一并被剔除，偏好退回内存默认实现。
-- **Windows**：当前尚未实现 `updater_ui_preferences_windows.*`，因此**不论是否启用 WinUI 3 窗口，偏好目前都只保存在内存中**，进程退出后不保留；若宿主需要跨重启记住用户同意，可自行持久化并在启动时写回 `SetAutomaticChecksEnabled()`（后续落地 `HKCU` 注册表实现，公司名/应用名取自 `VERSIONINFO`）。
+- **Windows**：已实现 `updater_ui_preferences_windows.cpp`（`HKCU\Software\{公司名}\{应用名}\dazzle_updater`，无 `CompanyName` 时退化为 `HKCU\Software\{应用名}\dazzle_updater`，公司名/应用名取自 `VERSIONINFO` 并在缺失时回退到可执行文件名；系统首选语言通过 Win32 MUI 首选 UI 语言接口读取），不依赖 WinUI 3。因此 `DAZZLE_WITH_UPDATER_UI=ON` 且缺少 Windows App SDK 时偏好仍持久化落盘；仅当显式以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 裁掉整个 UI 模块时，才退回内存默认实现。`ResetPreferences()` 只删除当前应用子键下的这三个值，不影响其它应用或同键中的其它键值。
 - **Linux**：已实现 `updater_ui_preferences_linux.cpp`（`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`，缺省 `~/.config/dazzle/<应用名>.conf`，文件名取可执行文件名），不依赖 GSettings、dconf 或 GTK 4。因此 `DAZZLE_WITH_UPDATER_UI=ON` 且缺少 GTK 4 时，偏好仍持久化落盘；仅当显式以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 裁掉整个 UI 模块时，才退回内存默认实现。
 - **iOS / Android / OHOS**：无平台文件，均使用跨平台内存默认实现。
 
@@ -460,7 +460,7 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
 | 平台 | 窗口可用性 | 偏好持久化 | 可选依赖、宿主前提与回退行为 | 已验证范围 |
 |---|---|---|---|---|
 | macOS | ✅ AppKit | ✅ `NSUserDefaults` | `DAZZLE_WITH_UPDATER_UI=OFF` 时排除 AppKit 与偏好实现，窗口返回 `false`，偏好退回内存 | 本机已通过跨平台状态机/文案/偏好单测、`DAZZLE_WITH_UPDATER_UI=OFF` 构建；桌面交互有 `make demo`、`make swiftui-smoke` 与预览工具 |
-| Windows | ⚠️ WinUI 3 | ❌ 内存默认（`HKCU` 待实现） | 构建时需检测到 Windows App SDK 1.8 NuGet + `Windows.winmd` + `cppwinrt.exe`（`DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON`），否则退回空后端返回 `false`；运行时要求 WinUI 3 宿主（首次检查在 XAML UI 线程、清单声明 `PerMonitorV2`） | 已实现 `updater_ui_backend_winui3.cpp` 与 `examples/winui3_updater_ui_example`；需在 Windows 主机编译并运行验证 |
+| Windows | ⚠️ WinUI 3 | ✅ `HKCU` 注册表 | 构建时需检测到 Windows App SDK 1.8 NuGet + `Windows.winmd` + `cppwinrt.exe`（`DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON`），否则退回空后端返回 `false`；运行时要求 WinUI 3 宿主（首次检查在 XAML UI 线程、清单声明 `PerMonitorV2`）；仅缺 WinUI 3 时注册表偏好实现仍保留，显式 `DAZZLE_WITH_UPDATER_UI=OFF` 时退回内存 | 已在 Windows 主机通过偏好持久化/跨进程恢复/语言回退单测（含 WinUI 3 可用与 `DAZZLE_WITH_UPDATER_UI=OFF` 两种构建）与 `updater_ui_backend_winui3.cpp` 编译；桌面交互有 `examples/winui3_updater_ui_example` |
 | Linux | ⚠️ GTK 4 | ✅ XDG 配置文件 | 构建时需 `pkg-config` 找到 `gtk4`（`DAZZLE_LINUX_GTK4_AVAILABLE=ON`），运行时要求宿主已初始化 GTK 4 主循环，否则返回 `false`；仅缺 GTK 4 时偏好文件实现仍保留，显式 `DAZZLE_WITH_UPDATER_UI=OFF` 时退回内存 | 仓库已有 `updater_ui_backend_linux.cpp`、`make demo-linux` 与预览工具；需在 Linux 主机执行验证 |
 | iOS | ❌ 默认回退 | ❌ 内存默认 | 无平台文件，编译默认实现，入口返回 `false` | 未实现，未在 iOS 验证 |
 | Android | ❌ 默认回退 | ❌ 内存默认 | 无平台文件，编译默认实现，入口返回 `false` | 未实现，未在 Android 验证 |
@@ -505,10 +505,10 @@ src/platform/linux/updater_ui_notes_linux.*              Markdown → GtkTextBuf
 - macOS 的窗口这一份按 ARC 编译（`-fobjc-arc`，只对这两个文件设置）；库的其余 ObjC++ 部分仍是
   手动管理。
 - 链接依赖：macOS 在 `DAZZLE_WITH_UPDATER_UI=ON` 时增加 `-framework AppKit`；Windows 在
-  `DAZZLE_WITH_UPDATER_UI=ON` 且 `DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON` 时生成 C++/WinRT 投影并链接
-  `windowsapp`、Windows App SDK 组件库以及 `user32`、`gdi32`；Linux 在 `DAZZLE_WITH_UPDATER_UI=ON`
-  且 `DAZZLE_LINUX_GTK4_AVAILABLE=ON` 时链接 `PkgConfig::GTK4`。`DAZZLE_WITH_UPDATER_UI=OFF` 时
-  上述 UI 框架与 `md4c` 均不参与编译和链接。
+  `DAZZLE_WITH_UPDATER_UI=ON` 时链接 `advapi32`（注册表偏好存储），且在 `DAZZLE_WINDOWS_WINUI3_AVAILABLE=ON`
+  时生成 C++/WinRT 投影并链接 `windowsapp`、Windows App SDK 组件库以及 `user32`、`gdi32`；Linux 在
+  `DAZZLE_WITH_UPDATER_UI=ON` 且 `DAZZLE_LINUX_GTK4_AVAILABLE=ON` 时链接 `PkgConfig::GTK4`。`DAZZLE_WITH_UPDATER_UI=OFF`
+  时上述 UI 框架、注册表存储与 `md4c` 均不参与编译和链接。
 - 模块自己的线程：一条工作线程按队列跑 Updater 的阻塞动作（同时只有一个），下载期间它不阻塞
   等待，而是每 100 ms 把进度画一次；平台层再把每次绘制投递到自己的 UI 线程（macOS 主线程）。
 
@@ -526,9 +526,7 @@ src/platform/linux/updater_ui_notes_linux.*              Markdown → GtkTextBuf
 4. ✅ macOS 实现：`updater_ui_backend_macos.mm`、`updater_ui_preferences_macos.mm`（含单测
    `updater_ui_preferences_macos_test.mm`）、`core/tools/updater_ui_preview/` 与
    `core/examples/updater_ui_example/demo.sh`（`make demo`）。
-5. ⚠️ Windows 实现：`platform/windows/updater_ui_backend_winui3.cpp`（WinUI 3 窗口与宿主 XAML 线程调度）与
-   `examples/winui3_updater_ui_example/` 已落地，需在 Windows 主机验证；`updater_ui_preferences_windows.*`
-   （`HKCU` 注册表偏好与系统首选语言）尚未实现，目前使用内存默认实现。
+5. ✅ Windows 偏好与界面：`platform/windows/updater_ui_preferences_windows.cpp`（`HKCU` 注册表偏好与 Win32 MUI 系统首选语言，含单测与跨进程测试 `updater_ui_preferences_windows_test.cpp`）和 `platform/windows/updater_ui_backend_winui3.cpp`（WinUI 3 窗口与宿主 XAML 线程调度）与 `examples/winui3_updater_ui_example/` 均已落地。
 6. ✅ Linux 界面：`platform/linux/updater_ui_backend_linux.cpp`、`updater_ui_notes_linux.*`、
    `updater_ui_preferences_linux.cpp`、预览工具与 `examples/updater_ui_example/demo_linux.sh`（`make demo-linux`）
    均已落地，需在具备 GTK 4 的 Linux 主机执行验证。
