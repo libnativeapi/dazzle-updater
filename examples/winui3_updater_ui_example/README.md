@@ -92,6 +92,12 @@ Screenshots are not kept in the repository: `run.ps1` captures each window to
 Downloading, Error and Permission windows can be compared with the prototype and with the
 macOS and Linux renderings state by state.
 
+To check the permission prompt at **150% display scaling** (144 DPI), use **Reset Demo**
+if the question has already been answered, close the app, and relaunch with
+`$env:DAZZLE_DEMO_CHECK = 'background'`. Check both buttons after the window settles.
+Their lower borders and rounded corners should be visible above roughly 30 physical
+pixels of bottom padding, including when the description wraps onto multiple lines.
+
 ## Known limits
 
 - **The host must be DPI aware.** `app.manifest` declares `PerMonitorV2`, as the WinUI 3
@@ -101,5 +107,3 @@ macOS and Linux renderings state by state.
   backend does not set the spec's 462 × 150 minimum.
 - **`core/tools/updater_ui_preview` has no Windows driver.** The states are reached with a real
   feed instead (above).
-- **The answers are not remembered yet.** Windows has no preference store (the registry one in
-  the spec is not written), so the permission question is asked on every launch.
