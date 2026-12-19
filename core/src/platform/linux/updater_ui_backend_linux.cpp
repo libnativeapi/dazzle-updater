@@ -4,6 +4,9 @@
 #include "updater_ui_notes_linux.h"
 
 #include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/wayland/gdkwayland.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -1062,6 +1065,37 @@ GtkWidget* BuildBody(const UiContent& content) {
   return MakeStatusBody(content);
 }
 
+#ifdef GDK_WINDOWING_WAYLAND
+/// Omarchy's floating workspace applies its default size even to transient windows.
+/// Mark the status dialog for the initial map only. Keep GTK's transient parent
+/// for lifetime tracking, but only tell Hyprland about it once the modal hint
+/// is gone. Otherwise it dims the host while the first frame is being drawn.
+void PrepareOmarchyStatusWindow(GtkWidget* window) {
+  if (!OmarchyActive() || !GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(window))) {
+    return;
+  }
+  gtk_widget_realize(window);
+  GdkToplevel* toplevel = GDK_TOPLEVEL(gtk_native_get_surface(GTK_NATIVE(window)));
+  gdk_toplevel_set_transient_for(toplevel, nullptr);
+  gdk_toplevel_set_modal(toplevel, TRUE);
+  // Ticks precede layout. Wait until the compositor has mapped the first frame.
+  gtk_widget_add_tick_callback(
+      window,
+      [](GtkWidget* widget, GdkFrameClock*, gpointer) -> gboolean {
+        if (gtk_widget_get_width(widget) == 0) {
+          return G_SOURCE_CONTINUE;
+        }
+        GdkToplevel* dialog = GDK_TOPLEVEL(gtk_native_get_surface(GTK_NATIVE(widget)));
+        gdk_toplevel_set_modal(dialog, FALSE);
+        if (GtkWindow* parent = gtk_window_get_transient_for(GTK_WINDOW(widget))) {
+          gdk_toplevel_set_transient_for(dialog, gtk_native_get_surface(GTK_NATIVE(parent)));
+        }
+        return G_SOURCE_REMOVE;
+      },
+      nullptr, nullptr);
+}
+#endif
+
 /// Draws `content`; runs on the main thread.
 void DrawOnMain(const UiContent& content) {
   EnsureStyles();
@@ -1159,6 +1193,11 @@ void DrawOnMain(const UiContent& content) {
   g_window.kind = content.window;
   g_window.state = content.state;
   gtk_window_set_child(GTK_WINDOW(window), BuildBody(content));
+#ifdef GDK_WINDOWING_WAYLAND
+  if (content.window == UiWindow::kUpdateStatus) {
+    PrepareOmarchyStatusWindow(window);
+  }
+#endif
   gtk_window_present(GTK_WINDOW(window));
   FocusDefaultButton();
   if (previous != nullptr) {

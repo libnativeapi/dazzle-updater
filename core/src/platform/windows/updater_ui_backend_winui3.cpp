@@ -1326,6 +1326,18 @@ class WinUi3Backend final : public UiBackend {
       layout.Children().Append(body);
       controls::Grid::SetRow(layout, 1);
       state.root.Children().Append(layout);
+
+      // The first measure precedes activation. Once WinUI applies the checkbox
+      // template and monitor scale, the row can grow into the buttons' space.
+      // Measure again at load, while keeping the bottom padding in the layout.
+      state.root.Loaded([this, self](auto&& sender, auto&&) {
+        if (sender == self->root) {
+          RunGuarded([this, self] {
+            self->root.InvalidateMeasure();
+            ResizeContent(*self);
+          });
+        }
+      });
     }
 
     state.window.Content(state.root);
