@@ -38,6 +38,7 @@ extern "C" {
     pub fn dazzle_updater_get_update_store_url() -> *mut c_char;
     pub fn dazzle_updater_download_update() -> bool;
     pub fn dazzle_updater_get_download_progress() -> f64;
+    pub fn dazzle_updater_get_downloaded_bytes() -> i64;
     pub fn dazzle_updater_cancel_download();
     pub fn dazzle_updater_is_update_downloaded() -> bool;
     pub fn dazzle_updater_install_update() -> bool;

@@ -103,6 +103,9 @@ internal static partial class NativeMethods
     internal static partial double dazzle_updater_get_download_progress();
 
     [LibraryImport(Library)]
+    internal static partial long dazzle_updater_get_downloaded_bytes();
+
+    [LibraryImport(Library)]
     internal static partial void dazzle_updater_cancel_download();
 
     [LibraryImport(Library)]

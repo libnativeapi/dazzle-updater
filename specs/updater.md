@@ -176,6 +176,9 @@ bool DownloadUpdate();
 // 下载进度 0.0–1.0；总大小未知时为 -1.0；未在下载时为 0.0。任意线程可调用。
 double GetDownloadProgress() const;
 
+// 已接收字节数（含断点续传恢复的本地字节）；总大小未知时仍持续增长。任意线程可调用。
+int64_t GetDownloadedBytes() const;
+
 // 中止进行中的 DownloadUpdate()，使其返回 false。任意线程可调用；没有下载时什么都不做。
 void CancelDownload();
 
@@ -188,7 +191,11 @@ bool IsUpdateDownloaded() const;
 
 **缓存隔离与跨进程互斥：**
 - 下载文件按应用身份（macOS 为 `CFBundleIdentifier` 或可执行路径，Windows/Linux 为规范化可执行路径）与目标资产指纹（版本、渠道、分发平台、系统、架构、格式、URL、签名）隔离存放在 `<DownloadDirectory()>/apps/<app-scope>/assets/<asset-key>/` 下，不同应用或不同版本下载同名安装包互不影响。
-- 下载先写入 `.part` 临时文件，验签通过后原子移动至正式文件名并写入 `staged.json` 元数据；同一应用的多进程通过操作系统文件锁（POSIX `flock` / Windows `LockFileEx`）互斥，争用时直接返回 `busy`，进程异常退出时由操作系统自动释放锁。
+- 下载先写入 `.part` 临时文件，通过 64 KiB 流式 Ed25519 验签（常数级峰值内存）与 SHA-512 计算后原子移动至正式文件名并写入 `staged.json` 元数据（记录实际网络传输量 `bytesTransferred`、是否续传 `resumed` 与尝试次数 `attempts`）；同一应用的多进程通过操作系统文件锁（POSIX `flock` / Windows `LockFileEx`）互斥，争用时直接返回 `busy`，进程异常退出时由操作系统自动释放锁。
+- **断点恢复与有限退避重试：**
+  - 仅在服务端显式支持 `Accept-Ranges: bytes` 且提供强资源标识（强 `ETag` 或 `Last-Modified`）时才发送 `Range` / `If-Range` 续传；支持 HTTP `206` 续传、`200` 资源变化回退全量、`416` 越界重置重下及跨进程重启续传，完成后始终校验整包 Ed25519 签名。
+  - 仅对可恢复网络错误（连接中断、提前 EOF、HTTP 408/429/5xx）做有限次指数退避重试（默认最多 3 次，等待期间可被 `CancelDownload()` 立即打断）；取消、签名失败、永久 4xx、磁盘空间不足与权限错误立即停止不重试。
+  - 下载/续传前对缓存目录所在卷执行磁盘空间预检，不足时返回 `disk-space`（写入遇到 `ENOSPC`/`ERROR_DISK_FULL` 同样返回 `disk-space`）；启动下载前自动清理超过 7 天且未被其他存活实例占用的过期 `.part`/`.part.meta`/`.tmp` 文件。
 - 正在等待安装的实例对已验签资产目录持有共享锁（`asset.lock`），并发清理只删除无进程占用的过期资产和残留 `.part` 文件，不会删除其他实例仍在使用的安装包。
 
 **安装前复验：** `InstallUpdate()` 在移交平台安装器前先获取应用级跨进程锁，并复核当前应用身份与安装目标、待用包文件、`staged.json` 元数据、文件 SHA-512 摘要与 Ed25519 签名；缺失返回 `package-missing`，内容变化或公钥/签名不匹配返回 `signature`，目标变化或元数据不匹配返回 `target-mismatch`，均停止移交并清除已就绪状态。
@@ -244,6 +251,7 @@ std::string GetErrorCode() const;
 | `signature` | 未设置公钥、没有签名、签名不匹配，或安装前复验发现包内容变化 | 下载、安装 |
 | `package-missing` | 安装前复验发现已下载的待用包已丢失 | 安装 |
 | `target-mismatch` | 安装前复验发现应用身份、安装目标或待用包元数据不匹配 | 安装 |
+| `disk-space` | 缓存目录可用磁盘空间不足以完成下载 | 下载 |
 | `cancelled` | 被 `CancelDownload()` 中止 | 下载 |
 | `permission` | 没有权限写入或替换应用 | 安装 |
 | `app-location` | 应用在只读、临时或被系统转移（App Translocation）的位置运行 | 安装 |

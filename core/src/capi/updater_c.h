@@ -175,6 +175,10 @@ bool dazzle_updater_download_update(void);
 DAZZLE_EXPORT
 double dazzle_updater_get_download_progress(void);
 
+/// The number of bytes received so far by `dazzle_updater_download_update()`.
+DAZZLE_EXPORT
+int64_t dazzle_updater_get_downloaded_bytes(void);
+
 /// Stop the download started by `dazzle_updater_download_update()`.
 DAZZLE_EXPORT
 void dazzle_updater_cancel_download(void);

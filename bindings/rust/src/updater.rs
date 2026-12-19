@@ -307,6 +307,18 @@ impl Updater {
         unsafe { ffi::dazzle_updater_get_download_progress() }
     }
 
+    /// The number of bytes received so far by `download_update()`.
+    ///
+    /// May be called from any thread while `download_update()` blocks on another thread.
+    /// Includes previously resumed bytes on disk, and continues advancing even when the
+    /// server does not announce Content-Length (`download_progress()` == -1.0).
+    ///
+    /// Returns the received byte count; 0 before a download starts or after `check_for_updates()`
+    ///   clears the result.
+    pub fn downloaded_bytes(&self) -> i64 {
+        unsafe { ffi::dazzle_updater_get_downloaded_bytes() }
+    }
+
     /// Whether a verified update is ready to install.
     ///
     /// Returns true after `download_update()` returned true, until `check_for_updates()` clears
@@ -336,9 +348,9 @@ impl Updater {
     /// (`set_source()` named a source that is not registered), "invalid-version" (the current
     /// version does not follow the version syntax), "invalid-channel",
     /// "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
-    /// "package-missing", "target-mismatch", "cancelled", "permission", "app-location",
-    /// "installer", "invalid-store-target" or "store-open". New codes may be added; existing
-    /// codes keep their meaning.
+    /// "package-missing", "target-mismatch", "disk-space", "cancelled", "permission",
+    /// "app-location", "installer", "invalid-store-target" or "store-open". New codes may be
+    /// added; existing codes keep their meaning.
     ///
     /// Returns the error code; "" when the last action succeeded.
     ///

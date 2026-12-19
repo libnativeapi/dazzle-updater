@@ -244,6 +244,15 @@ double dazzle_updater_get_download_progress(void) {
   }
 }
 
+int64_t dazzle_updater_get_downloaded_bytes(void) {
+  try {
+    return dazzle_updater::Updater::GetInstance().GetDownloadedBytes();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_downloaded_bytes");
+    return 0;
+  }
+}
+
 void dazzle_updater_cancel_download(void) {
   try {
     dazzle_updater::Updater::GetInstance().CancelDownload();

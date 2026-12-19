@@ -116,24 +116,30 @@ final class UpdaterTests: XCTestCase {
         let port = try XCTUnwrap(Int(String(decoding: portData, as: UTF8.self)))
         let base = "http://127.0.0.1:\(port)"
         let updater = Updater.shared
-        ReleaseIndexSource.shared.url = base + "/releases.json"
         updater.publicKey = "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
-        let checked = updater.checkForUpdates()
+        // Verify 64-bit size metadata crosses the C ABI before exercising the real-size download.
+        ReleaseIndexSource.shared.url = base + "/releases-large.json"
+        let largeChecked = updater.checkForUpdates()
         if updater.errorCode == "unsupported-platform" {
             throw XCTSkip("The native build has no HTTP implementation")
         }
-        XCTAssertTrue(checked, updater.errorMessage ?? "check failed")
+        XCTAssertTrue(largeChecked, updater.errorMessage ?? "large check failed")
+        XCTAssertEqual(updater.updateSize, (Int64(1) << 33) + 123)
+
+        ReleaseIndexSource.shared.url = base + "/releases.json"
+        XCTAssertTrue(updater.checkForUpdates(), updater.errorMessage ?? "check failed")
         XCTAssertTrue(updater.isUpdateAvailable)
         XCTAssertEqual(updater.updateVersion, "2.0.0")
         XCTAssertEqual(updater.updateDisplayVersion, "第二版")
         XCTAssertEqual(updater.updateReleaseNotes, "## 更新\n\nSwift 支持")
         XCTAssertEqual(updater.updateReleaseNotesURL, base + "/notes")
-        XCTAssertEqual(updater.updateSize, (Int64(1) << 33) + 123)
+        XCTAssertEqual(updater.updateSize, 1)
         XCTAssertNil(updater.errorCode)
         XCTAssertNil(updater.errorMessage)
         XCTAssertTrue(updater.downloadUpdate(), updater.errorMessage ?? "download failed")
         XCTAssertTrue(updater.isUpdateDownloaded)
         XCTAssertEqual(updater.downloadProgress, 1)
+        XCTAssertEqual(updater.downloadedBytes, 1)
 
         XCTAssertTrue(updater.checkForUpdates())
         XCTAssertFalse(updater.isUpdateDownloaded)

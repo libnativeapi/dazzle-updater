@@ -74,6 +74,9 @@ std::string ErrorText(const UiStrings& strings, const std::string& code, const s
   if (code == "target-mismatch") {
     return strings.error_target_mismatch;
   }
+  if (code == "disk-space") {
+    return strings.error_disk_space;
+  }
   if (code == "permission") {
     return Format(strings.error_permission, {app_name});
   }
@@ -166,10 +169,14 @@ UiContent BuildContent(const ContentInput& input) {
       if (content.progress.determinate) {
         const double fraction = input.progress > 1.0 ? 1.0 : input.progress;
         content.progress.fraction = fraction;
-        content.progress.status_text = Format(
-            t.downloaded_of,
-            {FormatBytes(static_cast<int64_t>(fraction * static_cast<double>(input.update_size))),
-             FormatBytes(input.update_size)});
+        const int64_t received =
+            input.downloaded_bytes > 0
+                ? input.downloaded_bytes
+                : static_cast<int64_t>(fraction * static_cast<double>(input.update_size));
+        content.progress.status_text =
+            Format(t.downloaded_of, {FormatBytes(received), FormatBytes(input.update_size)});
+      } else if (input.downloaded_bytes > 0) {
+        content.progress.status_text = Format(t.downloaded, {FormatBytes(input.downloaded_bytes)});
       }
       AddButton(&content, t.cancel, UiEventKind::kCancel, false);
       break;

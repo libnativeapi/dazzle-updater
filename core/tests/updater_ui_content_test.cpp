@@ -147,6 +147,16 @@ DAZZLE_TEST(updater_ui_content_shows_the_progress_only_when_the_size_is_known) {
   EXPECT_FALSE(Content(UiState::kUpToDate).progress.visible);
   EXPECT_FALSE(Content(UiState::kError).progress.visible);
   EXPECT_FALSE(Content(UiState::kAvailable).progress.visible);
+
+  // Unknown total size with received bytes reports the received byte count.
+  ContentInput unknown_with_bytes = Input(UiState::kDownloading);
+  unknown_with_bytes.update_size = 0;
+  unknown_with_bytes.progress = -1.0;
+  unknown_with_bytes.downloaded_bytes = 512000;
+  const UiContent unknown_content = BuildContent(unknown_with_bytes);
+  EXPECT_TRUE(unknown_content.progress.visible);
+  EXPECT_FALSE(unknown_content.progress.determinate);
+  EXPECT_EQ(unknown_content.progress.status_text, std::string("512 KB downloaded"));
 }
 
 DAZZLE_TEST(updater_ui_content_shows_the_notes_box_only_when_there_are_notes) {
@@ -225,6 +235,9 @@ DAZZLE_TEST(updater_ui_content_names_the_error_and_explains_it_by_code) {
       {"target-mismatch",
        "The application location or identity changed after the update was downloaded. Check for "
        "updates and try again."},
+      {"disk-space",
+       "There isn’t enough free disk space to download the update. Free up some space and try "
+       "again."},
       {"permission",
        "Test App can’t be replaced. Allow Test App to modify apps in System Settings › Privacy & "
        "Security › App Management, or use an account that can."},

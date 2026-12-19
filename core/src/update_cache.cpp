@@ -1,6 +1,8 @@
 #include "update_cache.h"
 
+#include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -12,6 +14,12 @@
 namespace dazzle_updater {
 namespace {
 
+constexpr int kDefaultMaxDownloadRetries = 3;
+constexpr int kDefaultRetryBaseDelayMs = 200;
+constexpr int64_t kDefaultPartialMaxAgeSeconds = 7 * 24 * 3600;  // 7 days
+constexpr int64_t kMinDiskMarginBytes = 1 * 1024 * 1024;         // 1 MiB
+constexpr int64_t kMaxDiskMarginBytes = 16 * 1024 * 1024;        // 16 MiB
+
 std::mutex& OverridesMutex() {
   static std::mutex mutex;
   return mutex;
@@ -20,6 +28,11 @@ std::mutex& OverridesMutex() {
 UpdateCacheOverrides& ActiveOverrides() {
   static UpdateCacheOverrides overrides;
   return overrides;
+}
+
+DownloadTransferStats& LastTransferStats() {
+  static DownloadTransferStats stats;
+  return stats;
 }
 
 UpdateCacheOverrides SnapshotOverrides() {
@@ -72,6 +85,62 @@ bool EndsWith(const std::string& text, const std::string& suffix) {
          text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+bool AtomicWriteJson(const std::string& target_path, const nlohmann::json& doc, std::string* error) {
+  namespace fs = std::filesystem;
+  const std::string tmp_path = target_path + ".tmp";
+  {
+    std::ofstream out(fs::u8path(tmp_path), std::ios::binary | std::ios::trunc);
+    if (!out) {
+      if (error != nullptr) {
+        *error = "cannot write metadata file";
+      }
+      return false;
+    }
+    const std::string serialized = doc.dump(2);
+    out.write(serialized.data(), static_cast<std::streamsize>(serialized.size()));
+    out.flush();
+    if (!out.good()) {
+      if (error != nullptr) {
+        *error = "cannot flush metadata file";
+      }
+      return false;
+    }
+  }
+  std::error_code ec;
+  fs::rename(fs::u8path(tmp_path), fs::u8path(target_path), ec);
+  if (ec) {
+    std::error_code remove_ec;
+    fs::remove(fs::u8path(target_path), remove_ec);
+    ec.clear();
+    fs::rename(fs::u8path(tmp_path), fs::u8path(target_path), ec);
+  }
+  if (ec) {
+    std::error_code remove_ec;
+    fs::remove(fs::u8path(tmp_path), remove_ec);
+    if (error != nullptr) {
+      *error = "cannot commit metadata file: " + ec.message();
+    }
+    return false;
+  }
+  return true;
+}
+
+int64_t FileAgeSeconds(const std::filesystem::path& path, int64_t now_epoch) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const auto ftime = fs::last_write_time(path, ec);
+  if (ec) {
+    return 0;
+  }
+  const auto now_file = fs::file_time_type::clock::now();
+  const auto system_now = std::chrono::duration_cast<std::chrono::seconds>(
+                              std::chrono::system_clock::now().time_since_epoch())
+                              .count();
+  const auto delta = std::chrono::duration_cast<std::chrono::seconds>(now_file - ftime).count();
+  const int64_t file_epoch = system_now - delta;
+  return now_epoch > file_epoch ? (now_epoch - file_epoch) : 0;
+}
+
 }  // namespace
 
 std::string CurrentCacheBaseDirectory() {
@@ -103,6 +172,34 @@ std::string CurrentInstallTarget() {
   return InstallTargetFromPlatform();
 }
 
+int64_t CurrentEpochSeconds() {
+  const auto overrides = SnapshotOverrides();
+  if (overrides.now_epoch_seconds) {
+    return overrides.now_epoch_seconds();
+  }
+  return std::chrono::duration_cast<std::chrono::seconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+int EffectiveMaxDownloadRetries() {
+  const auto overrides = SnapshotOverrides();
+  return overrides.max_download_retries >= 0 ? overrides.max_download_retries
+                                             : kDefaultMaxDownloadRetries;
+}
+
+int EffectiveRetryBaseDelayMs() {
+  const auto overrides = SnapshotOverrides();
+  return overrides.retry_base_delay_ms >= 0 ? overrides.retry_base_delay_ms
+                                            : kDefaultRetryBaseDelayMs;
+}
+
+int64_t EffectivePartialMaxAgeSeconds() {
+  const auto overrides = SnapshotOverrides();
+  return overrides.partial_max_age_seconds >= 0 ? overrides.partial_max_age_seconds
+                                                : kDefaultPartialMaxAgeSeconds;
+}
+
 AssetCachePaths ComputeAssetCachePaths(const std::string& base_directory,
                                        const AssetCacheDescriptor& descriptor) {
   AssetCachePaths paths;
@@ -126,6 +223,7 @@ AssetCachePaths ComputeAssetCachePaths(const std::string& base_directory,
       descriptor.file_name.empty() ? std::string("update") : descriptor.file_name;
   paths.package_path = JoinPath(paths.asset_dir, file_name);
   paths.part_path = paths.package_path + ".part";
+  paths.part_meta_path = paths.part_path + ".meta";
   paths.metadata_path = JoinPath(paths.asset_dir, "staged.json");
   return paths;
 }
@@ -140,6 +238,203 @@ bool EnsureAssetCacheDirectories(const AssetCachePaths& paths, std::string* erro
     return false;
   }
   return true;
+}
+
+bool ReadPartialDownloadMetadata(const std::string& meta_path, PartialDownloadMetadata* out) {
+  if (out == nullptr) {
+    return false;
+  }
+  std::ifstream stream(std::filesystem::u8path(meta_path), std::ios::binary);
+  if (!stream) {
+    return false;
+  }
+  nlohmann::json doc = nlohmann::json::parse(stream, nullptr, /*allow_exceptions=*/false);
+  if (doc.is_discarded() || !doc.is_object() || doc.value("schema", 0) != 1) {
+    return false;
+  }
+  out->url = doc.value("url", std::string());
+  out->signature = doc.value("signature", std::string());
+  out->etag = doc.value("etag", std::string());
+  out->last_modified = doc.value("lastModified", std::string());
+  out->accept_ranges_bytes = doc.value("acceptRangesBytes", false);
+  out->total_size = doc.value("totalSize", static_cast<int64_t>(0));
+  out->updated_at_epoch_sec = doc.value("updatedAtEpochSec", static_cast<int64_t>(0));
+  return !out->url.empty() && !out->signature.empty();
+}
+
+bool WritePartialDownloadMetadata(const std::string& meta_path,
+                                  const PartialDownloadMetadata& meta) {
+  nlohmann::json doc = {
+      {"schema", 1},
+      {"url", meta.url},
+      {"signature", meta.signature},
+      {"etag", meta.etag},
+      {"lastModified", meta.last_modified},
+      {"acceptRangesBytes", meta.accept_ranges_bytes},
+      {"totalSize", meta.total_size},
+      {"updatedAtEpochSec",
+       meta.updated_at_epoch_sec > 0 ? meta.updated_at_epoch_sec : CurrentEpochSeconds()},
+  };
+  return AtomicWriteJson(meta_path, doc, nullptr);
+}
+
+void RemovePartialDownloadFiles(const std::string& part_path, const std::string& meta_path) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  if (!part_path.empty()) {
+    fs::remove(fs::u8path(part_path), ec);
+  }
+  ec.clear();
+  if (!meta_path.empty()) {
+    fs::remove(fs::u8path(meta_path), ec);
+  }
+}
+
+std::string SelectResumeValidator(const PartialDownloadMetadata& meta) {
+  if (!meta.accept_ranges_bytes) {
+    return "";
+  }
+  if (IsStrongETag(meta.etag)) {
+    return meta.etag;
+  }
+  if (!meta.last_modified.empty() && IsValidHttpHeaderValue(meta.last_modified)) {
+    return meta.last_modified;
+  }
+  return "";
+}
+
+bool DoesResponseMatchResumeValidator(const PartialDownloadMetadata& meta,
+                                      const HttpResult& response) {
+  if (IsStrongETag(meta.etag)) {
+    if (!response.etag.empty() && response.etag != meta.etag) {
+      return false;
+    }
+  } else if (!meta.last_modified.empty()) {
+    if (!response.last_modified.empty() && response.last_modified != meta.last_modified) {
+      return false;
+    }
+  }
+  if (meta.total_size > 0 && response.total_size > 0 && response.total_size != meta.total_size) {
+    return false;
+  }
+  return true;
+}
+
+bool CheckDownloadDiskSpace(const std::string& directory, int64_t expected_total_bytes,
+                            int64_t existing_part_bytes, std::string* error) {
+  int64_t required = kMaxDiskMarginBytes;
+  if (expected_total_bytes > 0) {
+    const int64_t remaining = expected_total_bytes > existing_part_bytes
+                                  ? (expected_total_bytes - existing_part_bytes)
+                                  : 0;
+    const int64_t margin =
+        std::min<int64_t>(kMaxDiskMarginBytes, remaining / 10 + kMinDiskMarginBytes);
+    required = remaining + margin;
+  }
+
+  int64_t available = -1;
+  const auto overrides = SnapshotOverrides();
+  if (overrides.available_disk_space) {
+    available = overrides.available_disk_space(directory);
+  }
+  if (available < 0) {
+    std::error_code ec;
+    const auto info = std::filesystem::space(std::filesystem::u8path(directory), ec);
+    if (ec) {
+      // If the filesystem cannot report free space, do not block the download up front.
+      return true;
+    }
+    available = info.available > static_cast<uintmax_t>(INT64_MAX)
+                    ? INT64_MAX
+                    : static_cast<int64_t>(info.available);
+  }
+  if (available < required) {
+    if (error != nullptr) {
+      *error = "insufficient disk space in update cache (need " + std::to_string(required) +
+               " bytes, available " + std::to_string(available) + " bytes)";
+    }
+    return false;
+  }
+  return true;
+}
+
+void PruneExpiredPartialFiles(const std::string& app_dir, const std::string& keep_asset_key,
+                              int64_t max_age_seconds) {
+  namespace fs = std::filesystem;
+  const fs::path assets_root = fs::u8path(JoinPath(app_dir, "assets"));
+  std::error_code ec;
+  if (!fs::is_directory(assets_root, ec)) {
+    return;
+  }
+  const int64_t now = CurrentEpochSeconds();
+
+  for (const fs::directory_entry& entry : fs::directory_iterator(assets_root, ec)) {
+    if (ec) {
+      break;
+    }
+    std::error_code entry_ec;
+    if (!entry.is_directory(entry_ec)) {
+      continue;
+    }
+    const std::string lock_path = JoinPath(entry.path().u8string(), "asset.lock");
+    std::unique_ptr<FileLock> exclusive_lock;
+    if (TryAcquireFileLock(lock_path, /*exclusive=*/true, &exclusive_lock) !=
+        FileLockStatus::kAcquired) {
+      continue;  // another live process is using this asset
+    }
+
+    bool has_staged_metadata = false;
+    bool has_live_part = false;
+    std::error_code iter_ec;
+    for (const fs::directory_entry& child : fs::directory_iterator(entry.path(), iter_ec)) {
+      if (iter_ec) {
+        break;
+      }
+      const std::string name = child.path().filename().u8string();
+      if (name == "staged.json") {
+        has_staged_metadata = true;
+        continue;
+      }
+      if (EndsWith(name, ".part.meta")) {
+        PartialDownloadMetadata meta;
+        const bool parsed = ReadPartialDownloadMetadata(child.path().u8string(), &meta);
+        const int64_t age = (parsed && meta.updated_at_epoch_sec > 0)
+                                ? (now - meta.updated_at_epoch_sec)
+                                : FileAgeSeconds(child.path(), now);
+        if (!parsed || age > max_age_seconds) {
+          const std::string part_path =
+              child.path().u8string().substr(0, child.path().u8string().size() - 5);
+          RemovePartialDownloadFiles(part_path, child.path().u8string());
+        } else {
+          has_live_part = true;
+        }
+      } else if (EndsWith(name, ".part")) {
+        const std::string meta_path = child.path().u8string() + ".meta";
+        PartialDownloadMetadata meta;
+        const bool has_meta = ReadPartialDownloadMetadata(meta_path, &meta);
+        const int64_t age = (has_meta && meta.updated_at_epoch_sec > 0)
+                                ? (now - meta.updated_at_epoch_sec)
+                                : FileAgeSeconds(child.path(), now);
+        if (age > max_age_seconds) {
+          RemovePartialDownloadFiles(child.path().u8string(), meta_path);
+        } else {
+          has_live_part = true;
+        }
+      } else if (EndsWith(name, ".tmp")) {
+        if (FileAgeSeconds(child.path(), now) > max_age_seconds) {
+          std::error_code rm_ec;
+          fs::remove(child.path(), rm_ec);
+        }
+      }
+    }
+
+    exclusive_lock.reset();
+    const std::string key = entry.path().filename().u8string();
+    if (key != keep_asset_key && !has_staged_metadata && !has_live_part) {
+      std::error_code rm_ec;
+      fs::remove_all(entry.path(), rm_ec);
+    }
+  }
 }
 
 bool StageVerifiedPartFile(const std::string& part_path, const std::string& final_path,
@@ -163,8 +458,6 @@ bool StageVerifiedPartFile(const std::string& part_path, const std::string& fina
   ec.clear();
   fs::rename(src, dst, ec);
   if (ec) {
-    // On some filesystems/Windows builds, replacing an existing file requires removing it
-    // first. Only remove if rename failed, then retry.
     std::error_code remove_ec;
     fs::remove(dst, remove_ec);
     ec.clear();
@@ -180,7 +473,6 @@ bool StageVerifiedPartFile(const std::string& part_path, const std::string& fina
 }
 
 bool WriteStagedUpdateMetadata(const StagedUpdateRecord& record, std::string* error) {
-  namespace fs = std::filesystem;
   nlohmann::json doc = {
       {"schema", 1},
       {"appIdentity", record.app_identity},
@@ -194,43 +486,11 @@ bool WriteStagedUpdateMetadata(const StagedUpdateRecord& record, std::string* er
       {"fileName", record.file_name},
       {"size", record.size},
       {"sha512", record.sha512},
+      {"bytesTransferred", record.bytes_transferred},
+      {"resumed", record.resumed},
+      {"attempts", record.attempts},
   };
-  const std::string tmp_path = record.metadata_path + ".tmp";
-  {
-    std::ofstream out(fs::u8path(tmp_path), std::ios::binary | std::ios::trunc);
-    if (!out) {
-      if (error != nullptr) {
-        *error = "cannot write staged update metadata";
-      }
-      return false;
-    }
-    const std::string serialized = doc.dump(2);
-    out.write(serialized.data(), static_cast<std::streamsize>(serialized.size()));
-    out.flush();
-    if (!out.good()) {
-      if (error != nullptr) {
-        *error = "cannot flush staged update metadata";
-      }
-      return false;
-    }
-  }
-  std::error_code ec;
-  fs::rename(fs::u8path(tmp_path), fs::u8path(record.metadata_path), ec);
-  if (ec) {
-    std::error_code remove_ec;
-    fs::remove(fs::u8path(record.metadata_path), remove_ec);
-    ec.clear();
-    fs::rename(fs::u8path(tmp_path), fs::u8path(record.metadata_path), ec);
-  }
-  if (ec) {
-    std::error_code remove_ec;
-    fs::remove(fs::u8path(tmp_path), remove_ec);
-    if (error != nullptr) {
-      *error = "cannot commit staged update metadata: " + ec.message();
-    }
-    return false;
-  }
-  return true;
+  return AtomicWriteJson(record.metadata_path, doc, error);
 }
 
 void PruneUnusedAssets(const std::string& app_dir, const std::string& keep_asset_key) {
@@ -251,29 +511,25 @@ void PruneUnusedAssets(const std::string& app_dir, const std::string& keep_asset
     }
     const std::string key = entry.path().filename().u8string();
     if (key == keep_asset_key) {
-      // Remove leftover temporary files inside the active asset directory.
       std::error_code iter_ec;
       for (const fs::directory_entry& child : fs::directory_iterator(entry.path(), iter_ec)) {
         if (iter_ec) {
           break;
         }
         const std::string name = child.path().filename().u8string();
-        if (EndsWith(name, ".part") || EndsWith(name, ".tmp")) {
+        if (EndsWith(name, ".part") || EndsWith(name, ".part.meta") || EndsWith(name, ".tmp")) {
           std::error_code rm_ec;
           fs::remove(child.path(), rm_ec);
         }
       }
       continue;
     }
-    // Only remove another asset directory if no live process holds a shared lock on it.
     const std::string lock_path = JoinPath(entry.path().u8string(), "asset.lock");
     std::unique_ptr<FileLock> exclusive_asset_lock;
     if (TryAcquireFileLock(lock_path, /*exclusive=*/true, &exclusive_asset_lock) !=
         FileLockStatus::kAcquired) {
       continue;
     }
-    // Release the handle before remove_all so Windows allows deleting the lock file while
-    // the caller still holds the app-level exclusive update.lock.
     exclusive_asset_lock.reset();
     std::error_code rm_ec;
     fs::remove_all(entry.path(), rm_ec);
@@ -306,14 +562,15 @@ bool VerifyStagedUpdateForInstall(const StagedUpdateRecord& record,
   if (!record.install_target.empty()) {
     std::error_code target_ec;
     if (!fs::exists(fs::u8path(record.install_target), target_ec)) {
-      return fail("target-mismatch", "the installation target no longer exists at " +
-                                         record.install_target);
+      return fail("target-mismatch",
+                  "the installation target no longer exists at " + record.install_target);
     }
   }
 
   // 2. Verify staged package still exists as a regular file.
   std::error_code pkg_ec;
-  if (record.package_path.empty() || !fs::is_regular_file(fs::u8path(record.package_path), pkg_ec)) {
+  if (record.package_path.empty() ||
+      !fs::is_regular_file(fs::u8path(record.package_path), pkg_ec)) {
     return fail("package-missing", "the downloaded update package is missing");
   }
 
@@ -324,8 +581,7 @@ bool VerifyStagedUpdateForInstall(const StagedUpdateRecord& record,
       return fail("target-mismatch", "the staged update metadata is missing");
     }
     nlohmann::json doc = nlohmann::json::parse(meta_stream, nullptr, /*allow_exceptions=*/false);
-    if (doc.is_discarded() || !doc.is_object() ||
-        doc.value("schema", 0) != 1 ||
+    if (doc.is_discarded() || !doc.is_object() || doc.value("schema", 0) != 1 ||
         doc.value("appIdentity", std::string()) != record.app_identity ||
         doc.value("installTarget", std::string()) != record.install_target ||
         doc.value("version", std::string()) != record.version ||
@@ -340,42 +596,39 @@ bool VerifyStagedUpdateForInstall(const StagedUpdateRecord& record,
     }
   }
 
-  // 4. Verify key/release consistency, file digest, and Ed25519 signature right before install.
+  // 4. Verify key/release consistency, file digest, and Ed25519 signature in one streaming pass.
   if (current_public_key.empty() || current_public_key != record.public_key ||
       current_signature != record.signature || current_format != record.format ||
       current_version != record.version) {
-    return fail("signature",
-                "the update signing key or release metadata changed after download");
+    return fail("signature", "the update signing key or release metadata changed after download");
   }
 
   std::string actual_sha512;
   int64_t actual_size = 0;
-  if (!ComputeFileSha512Hex(record.package_path, &actual_sha512, &actual_size) ||
-      actual_size != record.size || actual_sha512 != record.sha512) {
-    return fail("signature", "the downloaded update package changed before installation");
-  }
-
   bool verified = false;
   try {
-    verified = VerifyFileSignature(current_public_key, record.signature, record.package_path);
+    verified = VerifyFileSignatureAndHash(current_public_key, record.signature, record.package_path,
+                                          &actual_sha512, &actual_size);
   } catch (...) {
     verified = false;
   }
-  if (!verified) {
+  if (!verified || actual_size != record.size || actual_sha512 != record.sha512) {
     return fail("signature",
-                "the downloaded update package failed signature verification before installation");
+                "the downloaded update package changed or failed signature verification before "
+                "installation");
   }
 
   return true;
 }
 
 HttpResult PerformPackageDownload(const std::string& url, const std::string& destination_path,
-                                  const HttpProgress& progress) {
+                                  const HttpProgress& progress,
+                                  const HttpRequestOptions& options) {
   const auto overrides = SnapshotOverrides();
   if (overrides.download) {
-    return overrides.download(url, destination_path, progress);
+    return overrides.download(url, destination_path, progress, options);
   }
-  return HttpClient::GetInstance().Get(url, destination_path, progress);
+  return HttpClient::GetInstance().Get(url, destination_path, progress, options);
 }
 
 bool PerformPackageInstall(const std::string& downloaded_path, const std::string& format,
@@ -391,6 +644,16 @@ bool PerformPackageInstall(const std::string& downloaded_path, const std::string
 void SetUpdateCacheOverridesForTesting(UpdateCacheOverrides overrides) {
   std::lock_guard<std::mutex> lock(OverridesMutex());
   ActiveOverrides() = std::move(overrides);
+}
+
+void RecordLastDownloadTransferStats(const DownloadTransferStats& stats) {
+  std::lock_guard<std::mutex> lock(OverridesMutex());
+  LastTransferStats() = stats;
+}
+
+DownloadTransferStats GetLastDownloadTransferStatsForTesting() {
+  std::lock_guard<std::mutex> lock(OverridesMutex());
+  return LastTransferStats();
 }
 
 }  // namespace dazzle_updater

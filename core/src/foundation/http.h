@@ -46,17 +46,36 @@ struct HttpHeader {
  */
 struct HttpRequestOptions {
   std::vector<HttpHeader> headers;
+  /// When > 0 and destination_path is non-empty, sends `Range: bytes=<resume_from>-` (plus
+  /// `If-Range: <if_range>` when non-empty). On HTTP 206 matching `resume_from`, appends to
+  /// `destination_path`; on HTTP 200, truncates and rewrites from byte 0.
+  int64_t resume_from = 0;
+  /// Strong ETag or Last-Modified validator sent as `If-Range` when `resume_from > 0`.
+  std::string if_range;
+  /// When true, keeps partial bytes flushed to `destination_path` on recoverable network
+  /// errors so the caller can resume. Cancelled transfers still remove partial files.
+  bool preserve_partial_on_error = false;
 };
 
 /**
  * @brief The outcome of one HttpClient::Get().
  */
 struct HttpResult {
-  bool ok = false;         ///< true when the transfer finished with a 2xx status.
-  int status_code = 0;     ///< The HTTP status; 0 when no response arrived.
-  std::string body;        ///< The response body, when the request went to memory.
-  std::string error;       ///< English description when `ok` is false.
-  std::string error_code;  ///< "network", "cancelled", "permission" or "unsupported-platform".
+  bool ok = false;                   ///< true when the transfer finished cleanly with 2xx.
+  int status_code = 0;               ///< The HTTP status; 0 when no response arrived.
+  std::string body;                  ///< The response body, when the request went to memory.
+  std::string error;                 ///< English description when `ok` is false.
+  std::string error_code;            ///< "network", "cancelled", "permission", "disk-space" or "unsupported-platform".
+  bool resumed = false;              ///< true when HTTP 206 appended from resume_from.
+  bool accept_ranges_bytes = false;  ///< true when Accept-Ranges advertises "bytes" (or HTTP 206).
+  std::string etag;                  ///< Response ETag header, if present.
+  std::string last_modified;         ///< Response Last-Modified header, if present.
+  std::string content_range;         ///< Response Content-Range header, if present.
+  int64_t content_length = 0;        ///< Response Content-Length header (0 if unknown).
+  int64_t total_size = 0;            ///< Complete resource length in bytes (0 if unknown).
+  int64_t bytes_transferred = 0;     ///< Bytes received over the network during this request.
+  int64_t file_size = 0;             ///< Total bytes in destination_path after this request.
+  bool truncated_transfer = false;   ///< true when transfer ended before Content-Length bytes.
 };
 
 /**
@@ -149,5 +168,22 @@ bool IsValidHttpHeaderName(const std::string& name);
  * control characters).
  */
 bool IsValidHttpHeaderValue(const std::string& value);
+
+/**
+ * @brief Parses an HTTP Content-Range header of the form `bytes <start>-<end>/<total|*>` .
+ *
+ * Sets `total` to 0 when the server sent `*`. Returns false for malformed or invalid ranges.
+ */
+bool ParseContentRange(const std::string& header, int64_t* start, int64_t* end, int64_t* total);
+
+/**
+ * @brief Whether an `Accept-Ranges` header advertises byte-range support (`bytes`).
+ */
+bool AcceptRangesHasBytes(const std::string& header);
+
+/**
+ * @brief Whether `etag` is a strong ETag suitable for `If-Range` (quoted, not `W/`).
+ */
+bool IsStrongETag(const std::string& etag);
 
 }  // namespace dazzle_updater

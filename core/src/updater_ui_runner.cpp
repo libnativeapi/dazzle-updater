@@ -502,6 +502,7 @@ UiContent UiRunner::ContentLocked(UiState state) const {
   input.release_notes = port_.GetUpdateReleaseNotes();
   input.release_notes_url = port_.GetUpdateReleaseNotesUrl();
   input.update_size = port_.GetUpdateSize();
+  input.downloaded_bytes = port_.GetDownloadedBytes();
   input.progress = port_.GetDownloadProgress();
   input.error_code = port_.GetErrorCode();
   input.error_message = port_.GetErrorMessage();

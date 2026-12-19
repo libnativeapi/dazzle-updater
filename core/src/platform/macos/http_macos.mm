@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <string>
 
 namespace dazzle_updater {
@@ -18,20 +19,43 @@ bool ReportProgress(const HttpProgress* progress, int64_t received, int64_t tota
   return (*progress)(received, total);
 }
 
+std::string HeaderValue(NSHTTPURLResponse* http_response, NSString* name) {
+  if (!http_response) {
+    return "";
+  }
+  NSString* value = [http_response valueForHTTPHeaderField:name];
+  if (!value) {
+    return "";
+  }
+  const char* utf8 = [value UTF8String];
+  return utf8 ? std::string(utf8) : std::string();
+}
+
 /// Shared between the calling thread and the NSURLSession delegate callbacks. The
 /// delegate runs on the session's own queue, and the caller waits on `condition` until
 /// `finished` is set, so the fields are only touched under that condition.
 struct HttpTransferState {
   const HttpProgress* progress = nullptr;
   NSCondition* condition = nil;
+  std::string destination_path;
+  int64_t resume_from = 0;
   bool finished = false;
   bool cancelled = false;
   bool write_failed = false;
+  bool disk_full = false;
+  bool file_opened = false;
+  bool resumed = false;
+  bool accept_ranges_bytes = false;
   int status = 0;
-  int64_t received = 0;
+  int64_t base_offset = 0;
+  int64_t transferred = 0;
+  int64_t expected_body_length = 0;
   int64_t total = 0;
   int file = -1;
   NSMutableData* body = nil;
+  std::string etag;
+  std::string last_modified;
+  std::string content_range;
   std::string error;
   std::string error_code;
 };
@@ -47,15 +71,81 @@ struct HttpTransferState {
 @implementation DazzleUpdaterHttpDelegate
 
 - (void)URLSession:(NSURLSession*)session
-                 dataTask:(NSURLSessionDataTask*)task
-    didReceiveResponse:(NSURLResponse*)response
-     completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
-  if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-    state->status = (int)[(NSHTTPURLResponse*)response statusCode];
+                  dataTask:(NSURLSessionDataTask*)task
+        didReceiveResponse:(NSURLResponse*)response
+         completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+  NSHTTPURLResponse* http =
+      [response isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse*)response : nil;
+  if (http) {
+    state->status = (int)[http statusCode];
+    state->etag = dazzle_updater::HeaderValue(http, @"ETag");
+    state->last_modified = dazzle_updater::HeaderValue(http, @"Last-Modified");
+    state->content_range = dazzle_updater::HeaderValue(http, @"Content-Range");
+    const std::string accept_ranges = dazzle_updater::HeaderValue(http, @"Accept-Ranges");
+    state->accept_ranges_bytes =
+        state->status == 206 || dazzle_updater::AcceptRangesHasBytes(accept_ranges);
   }
+
   const int64_t expected = (int64_t)[response expectedContentLength];
-  state->total = expected == (int64_t)NSURLResponseUnknownLength ? 0 : expected;
-  if (!dazzle_updater::ReportProgress(state->progress, 0, state->total)) {
+  state->expected_body_length = expected == (int64_t)NSURLResponseUnknownLength ? 0 : expected;
+
+  const bool http_ok = state->status >= 200 && state->status < 300;
+  if (!http_ok) {
+    // Do not open or touch destination_path on 4xx/5xx (e.g., 416, 404, 503).
+    completionHandler(NSURLSessionResponseCancel);
+    return;
+  }
+
+  if (!state->destination_path.empty()) {
+    if (state->status == 206) {
+      int64_t cr_start = 0;
+      int64_t cr_end = 0;
+      int64_t cr_total = 0;
+      if (state->resume_from <= 0 ||
+          !dazzle_updater::ParseContentRange(state->content_range, &cr_start, &cr_end, &cr_total) ||
+          cr_start != state->resume_from) {
+        state->error = "server returned HTTP 206 with an incompatible Content-Range";
+        state->error_code = "network";
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+      }
+      state->file = open(state->destination_path.c_str(), O_WRONLY | O_CREAT, 0644);
+      if (state->file < 0 || ftruncate(state->file, (off_t)state->resume_from) != 0 ||
+          lseek(state->file, (off_t)state->resume_from, SEEK_SET) != (off_t)state->resume_from) {
+        if (state->file >= 0) {
+          close(state->file);
+          state->file = -1;
+        }
+        state->write_failed = true;
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+      }
+      state->file_opened = true;
+      state->resumed = true;
+      state->base_offset = state->resume_from;
+      state->total = cr_total > 0
+                         ? cr_total
+                         : (state->expected_body_length > 0
+                                ? state->resume_from + state->expected_body_length
+                                : 0);
+    } else {
+      state->file = open(state->destination_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+      if (state->file < 0) {
+        state->disk_full = (errno == ENOSPC);
+        state->write_failed = true;
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+      }
+      state->file_opened = true;
+      state->resumed = false;
+      state->base_offset = 0;
+      state->total = state->expected_body_length;
+    }
+  } else {
+    state->total = state->expected_body_length;
+  }
+
+  if (!dazzle_updater::ReportProgress(state->progress, state->base_offset, state->total)) {
     state->cancelled = true;
     completionHandler(NSURLSessionResponseCancel);
     return;
@@ -64,7 +154,7 @@ struct HttpTransferState {
 }
 
 - (void)URLSession:(NSURLSession*)session
-              dataTask:(NSURLSessionDataTask*)task
+          dataTask:(NSURLSessionDataTask*)task
     didReceiveData:(NSData*)data {
   const int64_t length = (int64_t)[data length];
   if (state->file >= 0) {
@@ -73,6 +163,7 @@ struct HttpTransferState {
     while (written < length) {
       const ssize_t count = write(state->file, bytes + written, (size_t)(length - written));
       if (count <= 0) {
+        state->disk_full = (errno == ENOSPC);
         state->write_failed = true;
         [task cancel];
         return;
@@ -82,20 +173,24 @@ struct HttpTransferState {
   } else if (state->body) {
     [state->body appendData:data];
   }
-  state->received += length;
-  if (!dazzle_updater::ReportProgress(state->progress, state->received, state->total)) {
+  state->transferred += length;
+  if (!dazzle_updater::ReportProgress(state->progress, state->base_offset + state->transferred,
+                                      state->total)) {
     state->cancelled = true;
     [task cancel];
   }
 }
 
 - (void)URLSession:(NSURLSession*)session
-                 task:(NSURLSessionTask*)task
+                    task:(NSURLSessionTask*)task
     didCompleteWithError:(NSError*)error {
-  if (error && !state->cancelled && !state->write_failed) {
-    const char* description = [[error localizedDescription] UTF8String];
-    state->error = description ? description : "the transfer failed";
-    state->error_code = "network";
+  if (error && !state->cancelled && !state->write_failed && state->error.empty()) {
+    const bool status_rejected = state->status != 0 && (state->status < 200 || state->status >= 300);
+    if (!status_rejected) {
+      const char* description = [[error localizedDescription] UTF8String];
+      state->error = description ? description : "the transfer failed";
+      state->error_code = "network";
+    }
   }
   [state->condition lock];
   state->finished = true;
@@ -117,15 +212,9 @@ class MacosHttpImpl final : public HttpClient::Impl {
       HttpTransferState state;
       state.progress = &progress;
       state.condition = [[[NSCondition alloc] init] autorelease];
+      state.destination_path = destination_path;
+      state.resume_from = options.resume_from;
       state.body = destination_path.empty() ? [NSMutableData data] : nil;
-      if (!destination_path.empty()) {
-        state.file = open(destination_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (state.file < 0) {
-          result.error = "cannot write the download to " + destination_path;
-          result.error_code = "permission";
-          return result;
-        }
-      }
 
       NSURLSessionConfiguration* configuration =
           [NSURLSessionConfiguration ephemeralSessionConfiguration];
@@ -134,8 +223,8 @@ class MacosHttpImpl final : public HttpClient::Impl {
       DazzleUpdaterHttpDelegate* delegate = [[[DazzleUpdaterHttpDelegate alloc] init] autorelease];
       delegate->state = &state;
       NSURLSession* session = [NSURLSession sessionWithConfiguration:configuration
-                                                           delegate:delegate
-                                                      delegateQueue:nil];
+                                                            delegate:delegate
+                                                       delegateQueue:nil];
       NSMutableURLRequest* request =
           [NSMutableURLRequest requestWithURL:[NSURL URLWithString:
                                                   [NSString stringWithUTF8String:url.c_str()]]];
@@ -159,26 +248,58 @@ class MacosHttpImpl final : public HttpClient::Impl {
       [state.condition unlock];
       [session finishTasksAndInvalidate];
 
+      if (state.file >= 0) {
+        close(state.file);
+        state.file = -1;
+      }
+
       const bool http_ok = state.status >= 200 && state.status < 300;
-      result.ok = http_ok && state.error.empty() && !state.cancelled && !state.write_failed;
+      const bool truncated = http_ok && !state.cancelled && !state.write_failed &&
+                             state.expected_body_length > 0 &&
+                             state.transferred < state.expected_body_length;
+
+      result.status_code = state.status;
+      result.resumed = state.resumed;
+      result.accept_ranges_bytes = state.accept_ranges_bytes;
+      result.etag = state.etag;
+      result.last_modified = state.last_modified;
+      result.content_range = state.content_range;
+      result.content_length = state.expected_body_length;
+      result.total_size = state.total;
+      result.bytes_transferred = state.transferred;
+      result.file_size = state.file_opened ? (state.base_offset + state.transferred) : 0;
+      result.truncated_transfer = truncated;
+      result.ok = http_ok && !truncated && state.error.empty() && !state.cancelled &&
+                  !state.write_failed;
+
       if (state.cancelled) {
         result.error = "the transfer was cancelled";
         result.error_code = "cancelled";
+      } else if (state.disk_full) {
+        result.error = "insufficient disk space while writing " + destination_path;
+        result.error_code = "disk-space";
       } else if (state.write_failed) {
         result.error = "cannot write the download to " + destination_path;
         result.error_code = "permission";
-      } else if (state.error.empty() && state.status != 0 && !http_ok) {
+      } else if (!state.error.empty()) {
+        result.error = state.error;
+        result.error_code = state.error_code.empty() ? "network" : state.error_code;
+      } else if (truncated) {
+        result.error = "the transfer ended early";
+        result.error_code = "network";
+      } else if (state.status != 0 && !http_ok) {
         result.error = "the server answered with HTTP " + std::to_string(state.status);
         result.error_code = "network";
       }
-      if (state.file >= 0) {
-        close(state.file);
-      }
+
       if (result.ok && destination_path.empty()) {
         result.body.assign((const char*)[state.body bytes], (size_t)[state.body length]);
       }
-      if (!result.ok && !destination_path.empty()) {
-        unlink(destination_path.c_str());
+      if (!result.ok && !destination_path.empty() && state.file_opened) {
+        if (!options.preserve_partial_on_error || state.cancelled) {
+          unlink(destination_path.c_str());
+          result.file_size = 0;
+        }
       }
     }
     return result;

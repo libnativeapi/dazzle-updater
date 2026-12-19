@@ -31,6 +31,7 @@ struct ContentInput {
   std::string release_notes;        // Markdown, as GetUpdateReleaseNotes() returns it
   std::string release_notes_url;  // linked when there are no notes
   int64_t update_size = 0;        // bytes; 0 when the release index does not say
+  int64_t downloaded_bytes = 0;   // bytes received so far (even when total size is unknown)
   double progress = 0.0;          // 0.0–1.0, or negative when the total size is unknown
   std::string error_code;         // GetErrorCode()
   std::string error_message;      // GetErrorMessage(), shown under the text

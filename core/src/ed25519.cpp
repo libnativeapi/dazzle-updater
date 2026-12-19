@@ -163,20 +163,6 @@ bool VerifySignature(const std::string& public_key, const std::string& signature
   return result == 0;
 }
 
-bool VerifyFileSignature(const std::string& public_key, const std::string& signature,
-                         const std::string& path) {
-  std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
-  if (!file) {
-    return false;
-  }
-  const std::string data((std::istreambuf_iterator<char>(file)),
-                         std::istreambuf_iterator<char>());
-  if (file.bad()) {
-    return false;
-  }
-  return VerifySignature(public_key, signature, data);
-}
-
 namespace {
 
 std::string BytesToLowerHex(const uint8_t* bytes, size_t count) {
@@ -191,6 +177,80 @@ std::string BytesToLowerHex(const uint8_t* bytes, size_t count) {
 }
 
 }  // namespace
+
+bool VerifyFileSignatureAndHash(const std::string& public_key, const std::string& signature,
+                                const std::string& path, std::string* sha512_hex_out,
+                                int64_t* size_out) {
+  std::string key;
+  std::string raw_signature;
+  if (!DecodeBase64(public_key, &key) || key.size() != 32 || !IsValidPublicKey(public_key)) {
+    return false;
+  }
+  if (!DecodeBase64(signature, &raw_signature) || raw_signature.size() != 64) {
+    return false;
+  }
+  std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
+  if (!file) {
+    return false;
+  }
+
+  // Matches crypto_ed25519_check(): H(R || A || M) mod L, then check equation, streamed in
+  // 64 KiB chunks so large installers never require buffering the whole file in memory.
+  crypto_sha512_ctx sig_ctx;
+  crypto_sha512_init(&sig_ctx);
+  crypto_sha512_update(&sig_ctx, reinterpret_cast<const uint8_t*>(raw_signature.data()), 32);
+  crypto_sha512_update(&sig_ctx, reinterpret_cast<const uint8_t*>(key.data()), 32);
+
+  crypto_sha512_ctx file_ctx;
+  if (sha512_hex_out != nullptr) {
+    crypto_sha512_init(&file_ctx);
+  }
+
+  std::vector<char> buffer(64 * 1024);
+  int64_t total = 0;
+  while (file) {
+    file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    const std::streamsize got = file.gcount();
+    if (got > 0) {
+      const auto* bytes = reinterpret_cast<const uint8_t*>(buffer.data());
+      const size_t count = static_cast<size_t>(got);
+      crypto_sha512_update(&sig_ctx, bytes, count);
+      if (sha512_hex_out != nullptr) {
+        crypto_sha512_update(&file_ctx, bytes, count);
+      }
+      total += static_cast<int64_t>(got);
+    }
+  }
+  if (file.bad()) {
+    return false;
+  }
+
+  uint8_t sig_hash[64];
+  crypto_sha512_final(&sig_ctx, sig_hash);
+  uint8_t h_ram[32];
+  crypto_eddsa_reduce(h_ram, sig_hash);
+  const int check = crypto_eddsa_check_equation(
+      reinterpret_cast<const uint8_t*>(raw_signature.data()),
+      reinterpret_cast<const uint8_t*>(key.data()), h_ram);
+  if (check != 0) {
+    return false;
+  }
+
+  if (sha512_hex_out != nullptr) {
+    uint8_t file_hash[64];
+    crypto_sha512_final(&file_ctx, file_hash);
+    *sha512_hex_out = BytesToLowerHex(file_hash, sizeof(file_hash));
+  }
+  if (size_out != nullptr) {
+    *size_out = total;
+  }
+  return true;
+}
+
+bool VerifyFileSignature(const std::string& public_key, const std::string& signature,
+                         const std::string& path) {
+  return VerifyFileSignatureAndHash(public_key, signature, path, nullptr, nullptr);
+}
 
 std::string ComputeSha512Hex(const std::string& data) {
   uint8_t digest[64];

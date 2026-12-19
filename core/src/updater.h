@@ -329,6 +329,18 @@ class Updater {
   double GetDownloadProgress() const;
 
   /**
+   * @brief The number of bytes received so far by DownloadUpdate().
+   *
+   * May be called from any thread while DownloadUpdate() blocks on another thread.
+   * Includes previously resumed bytes on disk, and continues advancing even when the
+   * server does not announce Content-Length (GetDownloadProgress() == -1.0).
+   *
+   * @return The received byte count; 0 before a download starts or after CheckForUpdates()
+   *   clears the result.
+   */
+  int64_t GetDownloadedBytes() const;
+
+  /**
    * @brief Stop the download started by DownloadUpdate().
    *
    * May be called from any thread. DownloadUpdate() then returns false with the
@@ -411,9 +423,9 @@ class Updater {
    * (SetSource() named a source that is not registered), "invalid-version" (the current
    * version does not follow the version syntax), "invalid-channel",
    * "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
-   * "package-missing", "target-mismatch", "cancelled", "permission", "app-location",
-   * "installer", "invalid-store-target" or "store-open". New codes may be added; existing
-   * codes keep their meaning.
+   * "package-missing", "target-mismatch", "disk-space", "cancelled", "permission",
+   * "app-location", "installer", "invalid-store-target" or "store-open". New codes may be
+   * added; existing codes keep their meaning.
    *
    * @return The error code; "" when the last action succeeded.
    */
@@ -470,6 +482,7 @@ class Updater {
   struct StagedState;
   std::unique_ptr<StagedState> staged_state_;
   double download_progress_ = 0.0;
+  int64_t downloaded_bytes_ = 0;
   bool cancel_requested_ = false;
   bool action_running_ = false;
 

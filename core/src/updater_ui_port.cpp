@@ -33,6 +33,7 @@ class RealUpdaterPort final : public UpdaterPort {
 
   bool DownloadUpdate() override { return Updater::GetInstance().DownloadUpdate(); }
   double GetDownloadProgress() const override { return Updater::GetInstance().GetDownloadProgress(); }
+  int64_t GetDownloadedBytes() const override { return Updater::GetInstance().GetDownloadedBytes(); }
   void CancelDownload() override { Updater::GetInstance().CancelDownload(); }
   bool IsUpdateDownloaded() const override { return Updater::GetInstance().IsUpdateDownloaded(); }
 

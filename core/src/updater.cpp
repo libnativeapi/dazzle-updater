@@ -7,9 +7,11 @@
 #include "update_cache.h"
 #include "update_source.h"
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 namespace dazzle_updater {
 namespace {
@@ -98,6 +100,7 @@ void Updater::ClearResultLocked() {
   downloaded_path_.clear();
   staged_state_.reset();
   download_progress_ = 0.0;
+  downloaded_bytes_ = 0;
   cancel_requested_ = false;
   error_message_.clear();
   error_code_.clear();
@@ -349,10 +352,39 @@ std::string Updater::GetUpdateStoreUrl() const {
   return target.valid ? target.display_url : std::string();
 }
 
+namespace {
+
+bool IsRecoverableDownloadError(const HttpResult& response) {
+  if (response.error_code != "network") {
+    return false;
+  }
+  if (response.status_code == 0 || response.truncated_transfer) {
+    return true;
+  }
+  return response.status_code == 408 || response.status_code == 429 ||
+         (response.status_code >= 500 && response.status_code < 600);
+}
+
+int64_t RegularFileSize(const std::string& path) {
+  std::error_code ec;
+  const auto p = std::filesystem::u8path(path);
+  if (!std::filesystem::is_regular_file(p, ec)) {
+    return 0;
+  }
+  const auto size = std::filesystem::file_size(p, ec);
+  if (ec || size > static_cast<uintmax_t>(INT64_MAX)) {
+    return 0;
+  }
+  return static_cast<int64_t>(size);
+}
+
+}  // namespace
+
 bool Updater::DownloadUpdate() {
   std::string url;
   std::string signature;
   std::string public_key;
+  int64_t announced_size = 0;
   AssetCacheDescriptor descriptor;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -396,12 +428,14 @@ bool Updater::DownloadUpdate() {
     downloaded_path_.clear();
     staged_state_.reset();
     download_progress_ = 0.0;
+    downloaded_bytes_ = 0;
     cancel_requested_ = false;
     error_message_.clear();
     error_code_.clear();
     url = update_download_url_;
     signature = update_signature_;
     public_key = public_key_;
+    announced_size = update_size_;
     descriptor.version = update_version_;
     descriptor.channel = update_channel_;
     descriptor.distribution = update_distribution_;
@@ -457,73 +491,256 @@ bool Updater::DownloadUpdate() {
     return false;
   }
 
+  // Clean expired partial files from previous runs before inspecting resumable state.
+  PruneExpiredPartialFiles(cache_paths.app_dir, cache_paths.asset_key,
+                           EffectivePartialMaxAgeSeconds());
+
+  auto wait_backoff = [this](int delay_ms) {
+    if (delay_ms <= 0) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      return !cancel_requested_;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(delay_ms);
+    for (;;) {
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (cancel_requested_) {
+          return false;
+        }
+      }
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= deadline) {
+        return true;
+      }
+      const auto remaining =
+          std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+      std::this_thread::sleep_for(
+          remaining < std::chrono::milliseconds(20) ? remaining : std::chrono::milliseconds(20));
+    }
+  };
+
   auto progress = [this](int64_t received, int64_t total) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (cancel_requested_) {
       return false;
     }
+    downloaded_bytes_ = received > 0 ? received : 0;
     download_progress_ =
         total > 0 ? static_cast<double>(received) / static_cast<double>(total) : -1.0;
     return true;
   };
 
-  HttpResult response;
-  try {
-    response = PerformPackageDownload(url, cache_paths.part_path, progress);
-  } catch (...) {
-    response.ok = false;
-    response.error = "the download failed unexpectedly";
-    response.error_code = "network";
-  }
-  if (!response.ok) {
-    std::error_code rm_ec;
-    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
-    std::lock_guard<std::mutex> lock(mutex_);
-    download_progress_ = 0.0;
-    error_message_ = response.error.empty() ? "the download failed" : response.error;
-    error_code_ = response.error_code.empty() ? "network" : response.error_code;
-    return false;
-  }
-
-  bool verified = false;
-  try {
-    verified = VerifyFileSignature(public_key, signature, cache_paths.part_path);
-  } catch (...) {
-    verified = false;
-  }
-  if (!verified) {
-    std::error_code rm_ec;
-    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
-    std::lock_guard<std::mutex> lock(mutex_);
-    download_progress_ = 0.0;
-    error_message_ = "the downloaded update does not match its signature";
-    error_code_ = "signature";
-    return false;
-  }
-
+  const int max_retries = EffectiveMaxDownloadRetries();
+  const int retry_base_delay_ms = EffectiveRetryBaseDelayMs();
+  DownloadTransferStats transfer_stats;
   std::string sha512;
   int64_t actual_size = 0;
-  if (!ComputeFileSha512Hex(cache_paths.part_path, &sha512, &actual_size)) {
-    std::error_code rm_ec;
-    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
-    std::lock_guard<std::mutex> lock(mutex_);
-    download_progress_ = 0.0;
-    error_message_ = "cannot hash the downloaded update package";
-    error_code_ = "permission";
-    return false;
+  bool verified = false;
+  bool restarted_from_zero = false;
+  int network_retry = 0;
+
+  for (;;) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (cancel_requested_) {
+        RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+        RecordLastDownloadTransferStats(transfer_stats);
+        download_progress_ = 0.0;
+        downloaded_bytes_ = 0;
+        error_message_ = "the transfer was cancelled";
+        error_code_ = "cancelled";
+        return false;
+      }
+    }
+
+    PartialDownloadMetadata meta;
+    const bool has_meta = ReadPartialDownloadMetadata(cache_paths.part_meta_path, &meta);
+    int64_t existing_part_size = RegularFileSize(cache_paths.part_path);
+    bool can_resume = existing_part_size > 0 && has_meta && meta.url == url &&
+                      meta.signature == signature && !SelectResumeValidator(meta).empty();
+
+    // If a complete .part file is already on disk from an interrupted previous run, verify
+    // it before hitting the network again.
+    if (can_resume && meta.total_size > 0 && existing_part_size == meta.total_size) {
+      if (VerifyFileSignatureAndHash(public_key, signature, cache_paths.part_path, &sha512,
+                                     &actual_size)) {
+        transfer_stats.resumed = true;
+        transfer_stats.file_size = actual_size;
+        verified = true;
+        break;
+      }
+      RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+      existing_part_size = 0;
+      can_resume = false;
+    } else if (!can_resume && existing_part_size > 0) {
+      RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+      existing_part_size = 0;
+    }
+
+    const int64_t expected_total = announced_size > 0 ? announced_size : meta.total_size;
+    std::string disk_error;
+    if (!CheckDownloadDiskSpace(cache_paths.asset_dir, expected_total,
+                                can_resume ? existing_part_size : 0, &disk_error)) {
+      RecordLastDownloadTransferStats(transfer_stats);
+      std::lock_guard<std::mutex> lock(mutex_);
+      download_progress_ = 0.0;
+      error_message_ = disk_error.empty() ? "insufficient disk space" : disk_error;
+      error_code_ = "disk-space";
+      return false;
+    }
+
+    HttpRequestOptions request_options;
+    request_options.preserve_partial_on_error = true;
+    if (can_resume) {
+      request_options.resume_from = existing_part_size;
+      request_options.if_range = SelectResumeValidator(meta);
+    }
+
+    HttpResult response;
+    try {
+      response = PerformPackageDownload(url, cache_paths.part_path, progress, request_options);
+    } catch (...) {
+      response.ok = false;
+      response.error = "the download failed unexpectedly";
+      response.error_code = "network";
+    }
+    transfer_stats.bytes_transferred += response.bytes_transferred;
+    transfer_stats.attempts += 1;
+    if (response.resumed) {
+      transfer_stats.resumed = true;
+    }
+
+    if (response.ok) {
+      if (response.resumed && !DoesResponseMatchResumeValidator(meta, response)) {
+        RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+        if (!restarted_from_zero) {
+          restarted_from_zero = true;
+          transfer_stats.resumed = false;
+          continue;
+        }
+        RecordLastDownloadTransferStats(transfer_stats);
+        std::lock_guard<std::mutex> lock(mutex_);
+        download_progress_ = 0.0;
+        error_message_ = "the remote update package changed during resumption";
+        error_code_ = "network";
+        return false;
+      }
+
+      try {
+        verified = VerifyFileSignatureAndHash(public_key, signature, cache_paths.part_path, &sha512,
+                                              &actual_size);
+      } catch (...) {
+        verified = false;
+      }
+      if (!verified) {
+        RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+        RecordLastDownloadTransferStats(transfer_stats);
+        std::lock_guard<std::mutex> lock(mutex_);
+        download_progress_ = 0.0;
+        downloaded_bytes_ = 0;
+        error_message_ = "the downloaded update does not match its signature";
+        error_code_ = "signature";
+        return false;
+      }
+      transfer_stats.file_size = actual_size;
+      break;
+    }
+
+    // Cancellation stops immediately and discards partial files.
+    if (response.error_code == "cancelled") {
+      RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+      RecordLastDownloadTransferStats(transfer_stats);
+      std::lock_guard<std::mutex> lock(mutex_);
+      download_progress_ = 0.0;
+      downloaded_bytes_ = 0;
+      error_message_ = response.error.empty() ? "the transfer was cancelled" : response.error;
+      error_code_ = "cancelled";
+      return false;
+    }
+
+    // Disk-space and permission errors are not retried.
+    if (response.error_code == "disk-space" || response.error_code == "permission") {
+      RecordLastDownloadTransferStats(transfer_stats);
+      std::lock_guard<std::mutex> lock(mutex_);
+      download_progress_ = 0.0;
+      error_message_ = response.error.empty() ? "the download could not be written" : response.error;
+      error_code_ = response.error_code;
+      return false;
+    }
+
+    // HTTP 416 on a ranged request: check if .part is already complete, else restart from 0.
+    if (response.status_code == 416 && request_options.resume_from > 0) {
+      if (VerifyFileSignatureAndHash(public_key, signature, cache_paths.part_path, &sha512,
+                                     &actual_size)) {
+        transfer_stats.resumed = true;
+        transfer_stats.file_size = actual_size;
+        verified = true;
+        break;
+      }
+      RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+      if (!restarted_from_zero) {
+        restarted_from_zero = true;
+        transfer_stats.resumed = false;
+        continue;
+      }
+    }
+
+    // Persist resumable metadata only when the server explicitly supports Range and gave
+    // a strong validator; otherwise discard partial bytes so we never resume unsafely.
+    const int64_t current_part_size = RegularFileSize(cache_paths.part_path);
+    if (current_part_size > 0 && response.accept_ranges_bytes &&
+        (IsStrongETag(response.etag) || !response.last_modified.empty())) {
+      PartialDownloadMetadata next_meta;
+      next_meta.url = url;
+      next_meta.signature = signature;
+      next_meta.etag = response.etag;
+      next_meta.last_modified = response.last_modified;
+      next_meta.accept_ranges_bytes = true;
+      next_meta.total_size =
+          response.total_size > 0 ? response.total_size
+                                  : (has_meta ? meta.total_size : announced_size);
+      next_meta.updated_at_epoch_sec = CurrentEpochSeconds();
+      WritePartialDownloadMetadata(cache_paths.part_meta_path, next_meta);
+    } else if (response.status_code == 200 || response.status_code == 206) {
+      // Server responded 200/206 without Range+validator support -> do not keep partial file.
+      RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+    }
+
+    if (!IsRecoverableDownloadError(response) || network_retry >= max_retries) {
+      RecordLastDownloadTransferStats(transfer_stats);
+      std::lock_guard<std::mutex> lock(mutex_);
+      download_progress_ = 0.0;
+      error_message_ = response.error.empty() ? "the download failed" : response.error;
+      error_code_ = response.error_code.empty() ? "network" : response.error_code;
+      return false;
+    }
+
+    const int delay_ms = retry_base_delay_ms << network_retry;
+    ++network_retry;
+    if (!wait_backoff(delay_ms)) {
+      RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+      RecordLastDownloadTransferStats(transfer_stats);
+      std::lock_guard<std::mutex> lock(mutex_);
+      download_progress_ = 0.0;
+      downloaded_bytes_ = 0;
+      error_message_ = "the transfer was cancelled";
+      error_code_ = "cancelled";
+      return false;
+    }
   }
 
   std::string stage_error;
   if (!StageVerifiedPartFile(cache_paths.part_path, cache_paths.package_path, sha512, actual_size,
                              &stage_error)) {
-    std::error_code rm_ec;
-    std::filesystem::remove(std::filesystem::u8path(cache_paths.part_path), rm_ec);
+    RemovePartialDownloadFiles(cache_paths.part_path, cache_paths.part_meta_path);
+    RecordLastDownloadTransferStats(transfer_stats);
     std::lock_guard<std::mutex> lock(mutex_);
     download_progress_ = 0.0;
     error_message_ = stage_error.empty() ? "cannot stage verified update package" : stage_error;
     error_code_ = "permission";
     return false;
   }
+  RemovePartialDownloadFiles("", cache_paths.part_meta_path);
 
   auto staged = std::make_unique<StagedState>();
   staged->record.app_identity = descriptor.app_identity;
@@ -538,6 +755,9 @@ bool Updater::DownloadUpdate() {
   staged->record.file_name = descriptor.file_name;
   staged->record.size = actual_size;
   staged->record.sha512 = sha512;
+  staged->record.bytes_transferred = transfer_stats.bytes_transferred;
+  staged->record.resumed = transfer_stats.resumed;
+  staged->record.attempts = transfer_stats.attempts;
   staged->record.package_path = cache_paths.package_path;
   staged->record.metadata_path = cache_paths.metadata_path;
   staged->record.asset_lock_path = cache_paths.asset_lock_path;
@@ -545,6 +765,7 @@ bool Updater::DownloadUpdate() {
 
   std::string meta_error;
   if (!WriteStagedUpdateMetadata(staged->record, &meta_error)) {
+    RecordLastDownloadTransferStats(transfer_stats);
     std::lock_guard<std::mutex> lock(mutex_);
     download_progress_ = 0.0;
     error_message_ = meta_error.empty() ? "cannot write staged update metadata" : meta_error;
@@ -557,6 +778,7 @@ bool Updater::DownloadUpdate() {
   std::string asset_lock_error;
   if (TryAcquireFileLock(cache_paths.asset_lock_path, /*exclusive=*/false, &staged->asset_lock,
                          &asset_lock_error) != FileLockStatus::kAcquired) {
+    RecordLastDownloadTransferStats(transfer_stats);
     std::lock_guard<std::mutex> lock(mutex_);
     download_progress_ = 0.0;
     error_message_ =
@@ -567,11 +789,13 @@ bool Updater::DownloadUpdate() {
 
   // Prune old unlocked asset directories belonging to this application only.
   PruneUnusedAssets(cache_paths.app_dir, cache_paths.asset_key);
+  RecordLastDownloadTransferStats(transfer_stats);
 
   std::lock_guard<std::mutex> lock(mutex_);
   update_downloaded_ = true;
   downloaded_path_ = cache_paths.package_path;
   staged_state_ = std::move(staged);
+  downloaded_bytes_ = actual_size;
   download_progress_ = 1.0;
   return true;
 }
@@ -579,6 +803,11 @@ bool Updater::DownloadUpdate() {
 double Updater::GetDownloadProgress() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return download_progress_;
+}
+
+int64_t Updater::GetDownloadedBytes() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return downloaded_bytes_;
 }
 
 void Updater::CancelDownload() {

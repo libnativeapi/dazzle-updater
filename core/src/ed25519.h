@@ -40,8 +40,8 @@ bool VerifySignature(const std::string& public_key, const std::string& signature
 /**
  * @brief Verifies a Base64 Ed25519 signature over the bytes of a file.
  *
- * The file is read into memory, because Monocypher hashes the whole message, so a large
- * installer costs its own size in memory while the check runs.
+ * Streams the file in fixed-size chunks (64 KiB), keeping peak memory usage constant even
+ * for large installers.
  *
  * @param public_key The Base64 encoded 32-byte public key.
  * @param signature The Base64 encoded 64-byte signature.
@@ -50,6 +50,20 @@ bool VerifySignature(const std::string& public_key, const std::string& signature
  */
 bool VerifyFileSignature(const std::string& public_key, const std::string& signature,
                          const std::string& path);
+
+/**
+ * @brief Verifies a Base64 Ed25519 signature and computes SHA-512 + size in one streaming pass.
+ *
+ * @param public_key The Base64 encoded 32-byte public key.
+ * @param signature The Base64 encoded 64-byte signature.
+ * @param path UTF-8 path to the file.
+ * @param sha512_hex_out Optional; receives the 128-character lowercase hex SHA-512 on success.
+ * @param size_out Optional; receives the exact byte count read on success.
+ * @return true only when the file exists, is read cleanly, and its signature is valid.
+ */
+bool VerifyFileSignatureAndHash(const std::string& public_key, const std::string& signature,
+                                const std::string& path, std::string* sha512_hex_out = nullptr,
+                                int64_t* size_out = nullptr);
 
 /**
  * @brief Decodes standard Base64, with or without padding.

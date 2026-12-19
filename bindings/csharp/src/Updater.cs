@@ -410,6 +410,25 @@ public sealed class Updater
     }
 
     /// <summary>
+    /// The number of bytes received so far by <c>DownloadUpdate()</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// May be called from any thread while <c>DownloadUpdate()</c> blocks on another thread.
+    /// Includes previously resumed bytes on disk, and continues advancing even when the
+    /// server does not announce Content-Length (<c>DownloadProgress</c> == -1.0).
+    /// </para>
+    /// <para>
+    /// Returns the received byte count; 0 before a download starts or after <c>CheckForUpdates()</c>
+    ///   clears the result.
+    /// </para>
+    /// </remarks>
+    public long DownloadedBytes
+    {
+        get => NativeMethods.dazzle_updater_get_downloaded_bytes();
+    }
+
+    /// <summary>
     /// Whether a verified update is ready to install.
     /// </summary>
     /// <remarks>
@@ -455,9 +474,9 @@ public sealed class Updater
     /// (<c>Source</c> named a source that is not registered), "invalid-version" (the current
     /// version does not follow the version syntax), "invalid-channel",
     /// "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
-    /// "package-missing", "target-mismatch", "cancelled", "permission", "app-location",
-    /// "installer", "invalid-store-target" or "store-open". New codes may be added; existing
-    /// codes keep their meaning.
+    /// "package-missing", "target-mismatch", "disk-space", "cancelled", "permission",
+    /// "app-location", "installer", "invalid-store-target" or "store-open". New codes may be
+    /// added; existing codes keep their meaning.
     /// </para>
     /// <para>
     /// Returns the error code; "" when the last action succeeded.

@@ -21,7 +21,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_error(400, "installer download must not inherit Accept-Language")
                 return
             body = b"r"
-        elif parts.path == "/releases.json":
+        elif parts.path in ("/releases.json", "/releases-large.json"):
             base = "http://127.0.0.1:" + str(self.server.server_port)
             lang = accept_headers[0] if accept_headers else ""
             channel = query.get("channel", ["stable"])[0]
@@ -32,6 +32,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             }.get(lang, "## 更新\n\nSwift 支持")
             notes_url = base + (f"/notes/{lang}" if lang in ("zh-Hans", "en-US") else "/notes")
             if distribution == "standalone":
+                announced_size = ((1 << 33) + 123) if parts.path == "/releases-large.json" else 1
                 release = {
                     "version": "2.0.0", "displayVersion": "第二版",
                     "channel": channel, "distribution": "standalone",
@@ -39,7 +40,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "releaseNotesUrl": notes_url,
                     "assets": [{
                         "platform": sys.argv[1], "arch": "universal", "format": asset_format,
-                        "url": base + asset_path, "size": (1 << 33) + 123,
+                        "url": base + asset_path, "size": announced_size,
                         "signature": "kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==",
                     }],
                 }

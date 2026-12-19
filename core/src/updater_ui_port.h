@@ -29,6 +29,7 @@ class UpdaterPort {
 
   virtual bool DownloadUpdate() = 0;
   virtual double GetDownloadProgress() const = 0;
+  virtual int64_t GetDownloadedBytes() const { return 0; }
   virtual void CancelDownload() = 0;
   virtual bool IsUpdateDownloaded() const = 0;
 

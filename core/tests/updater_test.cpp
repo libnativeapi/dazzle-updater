@@ -479,7 +479,8 @@ DAZZLE_TEST(pre_install_verification_rejects_missing_tampered_and_target_mismatc
   overrides.app_identity = [&current_identity]() { return current_identity; };
   overrides.install_target = [&current_target]() { return current_target; };
   overrides.download = [&last_staged_path](const std::string&, const std::string& dest,
-                                           const dazzle_updater::HttpProgress& progress) {
+                                           const dazzle_updater::HttpProgress& progress,
+                                           const dazzle_updater::HttpRequestOptions&) {
     dazzle_updater::HttpResult r;
     if (!WriteBytes(dest, "r")) {
       r.ok = false;
@@ -493,6 +494,8 @@ DAZZLE_TEST(pre_install_verification_rejects_missing_tampered_and_target_mismatc
     last_staged_path = dest;
     r.ok = true;
     r.status_code = 200;
+    r.bytes_transferred = 1;
+    r.file_size = 1;
     return r;
   };
   overrides.install = [&install_calls](const std::string&, const std::string&, const std::string&,
@@ -609,7 +612,8 @@ DAZZLE_TEST(download_cancel_contention_and_in_use_asset_protection) {
   overrides.install_target = [&target_a]() { return target_a; };
   overrides.download = [&cancel_next, &download_calls](
                            const std::string&, const std::string& dest,
-                           const dazzle_updater::HttpProgress& progress) {
+                           const dazzle_updater::HttpProgress& progress,
+                           const dazzle_updater::HttpRequestOptions&) {
     ++download_calls;
     dazzle_updater::HttpResult r;
     WriteBytes(dest, "partial");
@@ -628,6 +632,8 @@ DAZZLE_TEST(download_cancel_contention_and_in_use_asset_protection) {
     }
     r.ok = true;
     r.status_code = 200;
+    r.bytes_transferred = 1;
+    r.file_size = 1;
     return r;
   };
   overrides.install = [&install_calls](const std::string&, const std::string&, const std::string&,
@@ -700,6 +706,378 @@ DAZZLE_TEST(download_cancel_contention_and_in_use_asset_protection) {
   }
   EXPECT_TRUE(updater.DownloadUpdate());
   EXPECT_EQ(download_calls, 1);
+
+  ResetUpdater();
+}
+
+DAZZLE_TEST(http_content_range_and_validator_parsing) {
+  int64_t start = 0;
+  int64_t end = 0;
+  int64_t total = 0;
+  EXPECT_TRUE(dazzle_updater::ParseContentRange("bytes 100-199/500", &start, &end, &total));
+  EXPECT_EQ(start, static_cast<int64_t>(100));
+  EXPECT_EQ(end, static_cast<int64_t>(199));
+  EXPECT_EQ(total, static_cast<int64_t>(500));
+
+  EXPECT_TRUE(dazzle_updater::ParseContentRange("BYTES 0-0/*", &start, &end, &total));
+  EXPECT_EQ(start, static_cast<int64_t>(0));
+  EXPECT_EQ(end, static_cast<int64_t>(0));
+  EXPECT_EQ(total, static_cast<int64_t>(0));
+
+  EXPECT_FALSE(dazzle_updater::ParseContentRange("bytes */500", &start, &end, &total));
+  EXPECT_FALSE(dazzle_updater::ParseContentRange("bytes 200-100/500", &start, &end, &total));
+  EXPECT_FALSE(dazzle_updater::ParseContentRange("bytes 0-500/500", &start, &end, &total));
+  EXPECT_FALSE(dazzle_updater::ParseContentRange("items 0-10/20", &start, &end, &total));
+
+  EXPECT_TRUE(dazzle_updater::AcceptRangesHasBytes("bytes"));
+  EXPECT_TRUE(dazzle_updater::AcceptRangesHasBytes("none, BYTES"));
+  EXPECT_FALSE(dazzle_updater::AcceptRangesHasBytes("none"));
+  EXPECT_FALSE(dazzle_updater::AcceptRangesHasBytes(""));
+
+  EXPECT_TRUE(dazzle_updater::IsStrongETag("\"abc123\""));
+  EXPECT_FALSE(dazzle_updater::IsStrongETag("W/\"abc123\""));
+  EXPECT_FALSE(dazzle_updater::IsStrongETag("abc123"));
+  EXPECT_FALSE(dazzle_updater::IsStrongETag(""));
+}
+
+DAZZLE_TEST(download_resumes_206_recovers_416_200_and_enforces_retry_policy) {
+  if (!dazzle_updater::SystemSupportsDownload()) {
+    return;
+  }
+  ResetUpdater();
+  ScopedTempDir temp("resumable-download");
+  const std::string target = (temp.path() / "App.target").u8string();
+  EXPECT_TRUE(WriteBytes(target, "app"));
+
+  // RFC 8032 test 3 (2-byte message 0xaf 0x82) lets us test a real 1+1 byte split & resume.
+  const std::string pub3 = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+  (void)pub3;
+  // Use RFC 8032 test 3 key/sig or test 2 with 0+1 / simulated multi-byte? Even better:
+  // use a real Monocypher Ed25519 key pair in-test? Wait: RFC 8032 test 2 is 1 byte ("r"),
+  // and we can also test RFC 8032 test 2 for 416/200/404/signature and test 3 (2 bytes) for 206!
+  // RFC 8032 section 7.1, test 3:
+  //   pk = fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025
+  //   msg = af82
+  //   sig = 6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac
+  //         18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a
+  const std::string kPub3 = "/FHNjmIYoaONpH7QAjDwWAgW7RO6MwOsXeuRFUiQgCU=";
+  const std::string kSig3 =
+      "YpHWV97sJAJIJ+acOr4BowzlSKKEdDpEXjaA19taw6wY/5tTjRbykK5n92CYTcZZSnwV6XFu0o3AJ77O6h7ECg==";
+  const std::string kPayload3("\xaf\x82", 2);
+
+  Updater& updater = Updater::GetInstance();
+  updater.SetSource("test-fake");
+  updater.SetCurrentVersion("1.0.0");
+  updater.SetPublicKey(kPub3);
+
+  FakeUpdateSource& fake = FakeSource();
+  fake.ok = true;
+  fake.found = true;
+  fake.release = Release{};
+  fake.release.version = "2.0.0";
+  fake.release.download_url = "https://cdn.example.com/pkg.zip";
+  fake.release.signature = kSig3;
+  fake.release.format = "zip";
+  fake.release.size = 2;
+
+  // 1. 206 resume: attempt 1 transfers byte 0 then drops; attempt 2 sends Range: bytes=1- + If-Range.
+  {
+    int calls = 0;
+    int64_t second_resume_from = -1;
+    std::string second_if_range;
+    dazzle_updater::UpdateCacheOverrides overrides;
+    overrides.base_directory = [&temp]() { return temp.str(); };
+    overrides.app_identity = [&target]() { return "exe:" + target; };
+    overrides.install_target = [&target]() { return target; };
+    overrides.max_download_retries = 3;
+    overrides.retry_base_delay_ms = 0;
+    overrides.download = [&](const std::string&, const std::string& dest,
+                             const dazzle_updater::HttpProgress& progress,
+                             const dazzle_updater::HttpRequestOptions& opts) {
+      ++calls;
+      dazzle_updater::HttpResult r;
+      r.accept_ranges_bytes = true;
+      r.etag = "\"etag-v1\"";
+      r.total_size = 2;
+      if (calls == 1) {
+        EXPECT_EQ(opts.resume_from, static_cast<int64_t>(0));
+        WriteBytes(dest, kPayload3.substr(0, 1));
+        if (progress) progress(1, 2);
+        r.ok = false;
+        r.status_code = 200;
+        r.bytes_transferred = 1;
+        r.file_size = 1;
+        r.truncated_transfer = true;
+        r.error = "connection reset";
+        r.error_code = "network";
+        return r;
+      }
+      second_resume_from = opts.resume_from;
+      second_if_range = opts.if_range;
+      std::ofstream out(std::filesystem::u8path(dest), std::ios::binary | std::ios::app);
+      out.write(kPayload3.data() + 1, 1);
+      out.flush();
+      if (progress) progress(2, 2);
+      r.ok = true;
+      r.status_code = 206;
+      r.resumed = true;
+      r.bytes_transferred = 1;
+      r.file_size = 2;
+      return r;
+    };
+    dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_TRUE(updater.DownloadUpdate());
+    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(second_resume_from, static_cast<int64_t>(1));
+    EXPECT_EQ(second_if_range, std::string("\"etag-v1\""));
+    const auto stats = dazzle_updater::GetLastDownloadTransferStatsForTesting();
+    EXPECT_TRUE(stats.resumed);
+    EXPECT_EQ(stats.bytes_transferred, static_cast<int64_t>(2));
+    EXPECT_EQ(stats.attempts, 2);
+  }
+
+  // 2. 416 Range Not Satisfiable clears stale .part and restarts cleanly from byte 0.
+  {
+    int calls = 0;
+    std::vector<int64_t> offsets;
+    dazzle_updater::AssetCacheDescriptor desc;
+    desc.app_identity = "exe:" + target;
+    desc.version = "2.0.0";
+    desc.channel = "stable";
+    desc.distribution = "standalone";
+    desc.platform = dazzle_updater::SystemName();
+    desc.arch = dazzle_updater::SystemArch();
+    desc.format = "zip";
+    desc.download_url = "https://cdn.example.com/pkg.zip";
+    desc.signature = kSig3;
+    desc.file_name = "pkg.zip";
+    const auto paths = dazzle_updater::ComputeAssetCachePaths(temp.str(), desc);
+    std::string dir_err;
+    EXPECT_TRUE(dazzle_updater::EnsureAssetCacheDirectories(paths, &dir_err));
+    EXPECT_TRUE(WriteBytes(paths.part_path, "oversized-stale-bytes"));
+    dazzle_updater::PartialDownloadMetadata stale_meta;
+    stale_meta.url = desc.download_url;
+    stale_meta.signature = kSig3;
+    stale_meta.etag = "\"etag-old\"";
+    stale_meta.accept_ranges_bytes = true;
+    stale_meta.total_size = 0;
+    stale_meta.updated_at_epoch_sec = dazzle_updater::CurrentEpochSeconds();
+    EXPECT_TRUE(dazzle_updater::WritePartialDownloadMetadata(paths.part_meta_path, stale_meta));
+
+    dazzle_updater::UpdateCacheOverrides overrides;
+    overrides.base_directory = [&temp]() { return temp.str(); };
+    overrides.app_identity = [&target]() { return "exe:" + target; };
+    overrides.install_target = [&target]() { return target; };
+    overrides.max_download_retries = 2;
+    overrides.retry_base_delay_ms = 0;
+    overrides.download = [&](const std::string&, const std::string& dest,
+                             const dazzle_updater::HttpProgress& progress,
+                             const dazzle_updater::HttpRequestOptions& opts) {
+      ++calls;
+      offsets.push_back(opts.resume_from);
+      dazzle_updater::HttpResult r;
+      if (calls == 1) {
+        r.ok = false;
+        r.status_code = 416;
+        r.error = "HTTP 416";
+        r.error_code = "network";
+        return r;
+      }
+      WriteBytes(dest, kPayload3);
+      if (progress) progress(2, 2);
+      r.ok = true;
+      r.status_code = 200;
+      r.bytes_transferred = 2;
+      r.file_size = 2;
+      return r;
+    };
+    dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_TRUE(updater.DownloadUpdate());
+    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(offsets.size(), static_cast<size_t>(2));
+    EXPECT_TRUE(offsets[0] > 0);
+    EXPECT_EQ(offsets[1], static_cast<int64_t>(0));
+  }
+
+  // 3. Permanent HTTP 404 and signature failure must NOT retry; transient 503 retries boundedly.
+  {
+    int calls = 0;
+    dazzle_updater::UpdateCacheOverrides overrides;
+    overrides.base_directory = [&temp]() { return temp.str(); };
+    overrides.app_identity = [&target]() { return "exe:" + target; };
+    overrides.install_target = [&target]() { return target; };
+    overrides.max_download_retries = 2;
+    overrides.retry_base_delay_ms = 0;
+    overrides.download = [&](const std::string&, const std::string&, const dazzle_updater::HttpProgress&,
+                             const dazzle_updater::HttpRequestOptions&) {
+      ++calls;
+      dazzle_updater::HttpResult r;
+      r.ok = false;
+      r.status_code = 404;
+      r.error = "HTTP 404";
+      r.error_code = "network";
+      return r;
+    };
+    dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_FALSE(updater.DownloadUpdate());
+    EXPECT_EQ(calls, 1);  // permanent 404: zero retries
+
+    // Signature failure: zero retries.
+    calls = 0;
+    overrides.download = [&](const std::string&, const std::string& dest,
+                             const dazzle_updater::HttpProgress&,
+                             const dazzle_updater::HttpRequestOptions&) {
+      ++calls;
+      WriteBytes(dest, "XX");
+      dazzle_updater::HttpResult r;
+      r.ok = true;
+      r.status_code = 200;
+      r.bytes_transferred = 2;
+      r.file_size = 2;
+      return r;
+    };
+    dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_FALSE(updater.DownloadUpdate());
+    EXPECT_EQ(updater.GetErrorCode(), std::string("signature"));
+    EXPECT_EQ(calls, 1);
+
+    // Transient 503: 1 initial + 2 retries = 3 calls.
+    calls = 0;
+    overrides.download = [&](const std::string&, const std::string&, const dazzle_updater::HttpProgress&,
+                             const dazzle_updater::HttpRequestOptions&) {
+      ++calls;
+      dazzle_updater::HttpResult r;
+      r.ok = false;
+      r.status_code = 503;
+      r.error = "HTTP 503";
+      r.error_code = "network";
+      return r;
+    };
+    dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_FALSE(updater.DownloadUpdate());
+    EXPECT_EQ(updater.GetErrorCode(), std::string("network"));
+    EXPECT_EQ(calls, 3);
+  }
+
+  // 4. Unknown Content-Length still reports received bytes while GetDownloadProgress() == -1.0.
+  {
+    double observed_progress = 0.0;
+    int64_t observed_bytes = 0;
+    fake.release.size = 0;
+    dazzle_updater::UpdateCacheOverrides overrides;
+    overrides.base_directory = [&temp]() { return temp.str(); };
+    overrides.app_identity = [&target]() { return "exe:" + target; };
+    overrides.install_target = [&target]() { return target; };
+    overrides.retry_base_delay_ms = 0;
+    overrides.download = [&](const std::string&, const std::string& dest,
+                             const dazzle_updater::HttpProgress& progress,
+                             const dazzle_updater::HttpRequestOptions&) {
+      WriteBytes(dest, kPayload3);
+      if (progress) {
+        progress(2, 0);  // unknown total length
+      }
+      observed_progress = updater.GetDownloadProgress();
+      observed_bytes = updater.GetDownloadedBytes();
+      dazzle_updater::HttpResult r;
+      r.ok = true;
+      r.status_code = 200;
+      r.bytes_transferred = 2;
+      r.file_size = 2;
+      return r;
+    };
+    dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_TRUE(updater.DownloadUpdate());
+    EXPECT_EQ(observed_progress, -1.0);
+    EXPECT_EQ(observed_bytes, static_cast<int64_t>(2));
+    EXPECT_EQ(updater.GetDownloadedBytes(), static_cast<int64_t>(2));
+  }
+
+  ResetUpdater();
+}
+
+DAZZLE_TEST(download_disk_space_precheck_and_expired_partial_cleanup) {
+  if (!dazzle_updater::SystemSupportsDownload()) {
+    return;
+  }
+  ResetUpdater();
+  ScopedTempDir temp("disk-and-ttl");
+  const std::string target = (temp.path() / "App.target").u8string();
+  EXPECT_TRUE(WriteBytes(target, "app"));
+
+  // 1. Disk space pre-check fails before any network call.
+  int download_calls = 0;
+  dazzle_updater::UpdateCacheOverrides overrides;
+  overrides.base_directory = [&temp]() { return temp.str(); };
+  overrides.app_identity = [&target]() { return "exe:" + target; };
+  overrides.install_target = [&target]() { return target; };
+  overrides.available_disk_space = [](const std::string&) { return static_cast<int64_t>(1024); };
+  overrides.download = [&](const std::string&, const std::string&, const dazzle_updater::HttpProgress&,
+                           const dazzle_updater::HttpRequestOptions&) {
+    ++download_calls;
+    return dazzle_updater::HttpResult{};
+  };
+  dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+  Updater& updater = Updater::GetInstance();
+  updater.SetSource("test-fake");
+  updater.SetCurrentVersion("1.0.0");
+  updater.SetPublicKey(kPublicKey2);
+  FakeUpdateSource& fake = FakeSource();
+  fake.ok = true;
+  fake.found = true;
+  fake.release = Release{};
+  fake.release.version = "2.0.0";
+  fake.release.download_url = "https://cdn.example.com/big.zip";
+  fake.release.signature = kSignature2;
+  fake.release.format = "zip";
+  fake.release.size = 50 * 1024 * 1024;
+
+  EXPECT_TRUE(updater.CheckForUpdates());
+  EXPECT_FALSE(updater.DownloadUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("disk-space"));
+  EXPECT_EQ(download_calls, 0);
+
+  // 2. Expired partial files are pruned while fresh partial files are preserved.
+  const int64_t now_epoch = 2000000000;
+  overrides.now_epoch_seconds = [now_epoch]() { return now_epoch; };
+  dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+  const std::filesystem::path app_dir = temp.path() / "apps" / "ttl-app";
+  const std::filesystem::path expired_dir = app_dir / "assets" / "expired_asset";
+  const std::filesystem::path fresh_dir = app_dir / "assets" / "fresh_asset";
+  std::error_code ec;
+  std::filesystem::create_directories(expired_dir, ec);
+  std::filesystem::create_directories(fresh_dir, ec);
+
+  EXPECT_TRUE(WriteBytes((expired_dir / "pkg.zip.part").u8string(), "old-bytes"));
+  dazzle_updater::PartialDownloadMetadata expired_meta;
+  expired_meta.url = "https://cdn.example.com/old.zip";
+  expired_meta.signature = "sig";
+  expired_meta.etag = "\"old\"";
+  expired_meta.accept_ranges_bytes = true;
+  expired_meta.updated_at_epoch_sec = now_epoch - 1000;
+  EXPECT_TRUE(dazzle_updater::WritePartialDownloadMetadata(
+      (expired_dir / "pkg.zip.part.meta").u8string(), expired_meta));
+
+  EXPECT_TRUE(WriteBytes((fresh_dir / "pkg.zip.part").u8string(), "fresh-bytes"));
+  dazzle_updater::PartialDownloadMetadata fresh_meta = expired_meta;
+  fresh_meta.updated_at_epoch_sec = now_epoch - 10;
+  EXPECT_TRUE(dazzle_updater::WritePartialDownloadMetadata(
+      (fresh_dir / "pkg.zip.part.meta").u8string(), fresh_meta));
+
+  dazzle_updater::PruneExpiredPartialFiles(app_dir.u8string(), "", /*max_age_seconds=*/300);
+  EXPECT_FALSE(std::filesystem::exists(expired_dir));
+  EXPECT_TRUE(std::filesystem::is_regular_file(fresh_dir / "pkg.zip.part"));
+  EXPECT_TRUE(std::filesystem::is_regular_file(fresh_dir / "pkg.zip.part.meta"));
 
   ResetUpdater();
 }

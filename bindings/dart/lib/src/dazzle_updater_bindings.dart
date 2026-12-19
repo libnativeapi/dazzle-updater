@@ -98,6 +98,9 @@ external bool dazzle_updater_download_update();
 @Native<Double Function()>()
 external double dazzle_updater_get_download_progress();
 
+@Native<Int64 Function()>()
+external int dazzle_updater_get_downloaded_bytes();
+
 @Native<Void Function()>()
 external void dazzle_updater_cancel_download();
 

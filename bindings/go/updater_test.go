@@ -104,8 +104,8 @@ func TestSignedDownload(t *testing.T) {
 	mux.HandleFunc(assetPath, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(payload)
 	})
-	const announcedSize int64 = 1<<33 + 123 // Exercise a non-zero value beyond 32 bits.
-	mux.HandleFunc("/releases.json", func(w http.ResponseWriter, r *http.Request) {
+	const largeAnnouncedSize int64 = 1<<33 + 123 // Exercise a non-zero value beyond 32 bits.
+	writeIndex := func(w http.ResponseWriter, size int64) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"schema": 1,
@@ -114,10 +114,16 @@ func TestSignedDownload(t *testing.T) {
 				"releaseNotesUrl": server.URL + "/notes",
 				"assets": []any{map[string]any{
 					"platform": platform, "arch": "universal", "format": format,
-					"url": server.URL + assetPath, "size": announcedSize, "signature": signature,
+					"url": server.URL + assetPath, "size": size, "signature": signature,
 				}},
 			}},
 		})
+	}
+	mux.HandleFunc("/releases-large.json", func(w http.ResponseWriter, r *http.Request) {
+		writeIndex(w, largeAnnouncedSize)
+	})
+	mux.HandleFunc("/releases.json", func(w http.ResponseWriter, r *http.Request) {
+		writeIndex(w, int64(len(payload)))
 	})
 	u := dazzleupdater.UpdaterInstance()
 	s := dazzleupdater.ReleaseIndexSourceInstance()
@@ -137,15 +143,24 @@ func TestSignedDownload(t *testing.T) {
 		u.SetPublicKey("")
 		u.SetCurrentVersion("")
 	})
+	// Verify 64-bit size metadata crosses the C ABI before exercising the real-size download.
+	s.SetURL(server.URL + "/releases-large.json")
 	if !u.CheckForUpdates() {
 		if u.ErrorCode() == "unsupported-platform" {
 			t.Skip("native core has no update-check implementation")
 		}
+		t.Fatalf("check (large size): %s: %s", u.ErrorCode(), u.ErrorMessage())
+	}
+	if u.UpdateSize() != largeAnnouncedSize {
+		t.Fatalf("expected 64-bit UpdateSize %d, got %d", largeAnnouncedSize, u.UpdateSize())
+	}
+	s.SetURL(server.URL + "/releases.json")
+	if !u.CheckForUpdates() {
 		t.Fatalf("check: %s: %s", u.ErrorCode(), u.ErrorMessage())
 	}
 	if !u.IsUpdateAvailable() || u.UpdateVersion() != "2.0.0" || u.UpdateDisplayVersion() != "第二版" ||
 		u.UpdateReleaseNotes() != "## 更新\n\nGo 支持" || u.UpdateReleaseNotesURL() != server.URL+"/notes" ||
-		u.UpdateSize() != announcedSize || u.ErrorCode() != "" || u.ErrorMessage() != "" {
+		u.UpdateSize() != int64(len(payload)) || u.ErrorCode() != "" || u.ErrorMessage() != "" {
 		t.Fatal("release metadata did not cross the C ABI correctly")
 	}
 	if !u.DownloadUpdate() {

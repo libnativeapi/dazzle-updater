@@ -325,6 +325,19 @@ func (*Updater) DownloadProgress() float64 {
 	return float64(C.dazzle_updater_get_download_progress())
 }
 
+// DownloadedBytes: The number of bytes received so far by `DownloadUpdate()`.
+//
+// May be called from any thread while `DownloadUpdate()` blocks on another thread.
+// Includes previously resumed bytes on disk, and continues advancing even when the
+// server does not announce Content-Length (`DownloadProgress()` == -1.0).
+//
+// Returns the received byte count; 0 before a download starts or after `CheckForUpdates()`
+//
+//	clears the result.
+func (*Updater) DownloadedBytes() int64 {
+	return int64(C.dazzle_updater_get_downloaded_bytes())
+}
+
 // IsUpdateDownloaded: Whether a verified update is ready to install.
 //
 // Returns true after `DownloadUpdate()` returned true, until `CheckForUpdates()` clears
@@ -356,9 +369,9 @@ func (*Updater) ErrorMessage() string {
 // (`SetSource()` named a source that is not registered), "invalid-version" (the current
 // version does not follow the version syntax), "invalid-channel",
 // "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
-// "package-missing", "target-mismatch", "cancelled", "permission", "app-location",
-// "installer", "invalid-store-target" or "store-open". New codes may be added; existing
-// codes keep their meaning.
+// "package-missing", "target-mismatch", "disk-space", "cancelled", "permission",
+// "app-location", "installer", "invalid-store-target" or "store-open". New codes may be
+// added; existing codes keep their meaning.
 //
 // Returns the error code; "" when the last action succeeded.
 //

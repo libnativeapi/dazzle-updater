@@ -39,6 +39,7 @@ struct UiStrings {
   const char* error_signature;
   const char* error_package_missing;
   const char* error_target_mismatch;
+  const char* error_disk_space;
   const char* error_permission;    // {0} name
   const char* error_app_location;  // {0} name
   const char* error_installer;
