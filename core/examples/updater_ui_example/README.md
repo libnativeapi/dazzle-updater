@@ -70,3 +70,14 @@ bordered buttons, a toggle instead of a check box, no title bar — scoped to th
 windows, the way Omarchy's bar and launcher look. GNOME is left exactly as
 before. `specs/updater-ui.md` has the mapping; to look at a palette anywhere, point
 `DAZZLE_OMARCHY_COLORS` at a `colors.toml` when running the demo or the preview tool.
+
+To check the first frame on an Omarchy **floating workspace**, run
+`WAYLAND_DEBUG=client make demo-linux SCENARIO=slow-index`. Dismiss the result and click
+**Check for Updates…** again. The status window should open at its content size. The
+host should stay at its normal brightness and accept focus during the check. While the
+demo is running, open `app.log`
+beside the printed demo application directory and follow the status window's
+`xdg_toplevel` ID. Its first nonzero `configure` should match its own
+`set_window_geometry`, even when the host is much larger. The dialog's `unset_modal`
+should precede the `set_parent` that names the host. Repeat with an immediate response
+to check that the result can still resize the window.
