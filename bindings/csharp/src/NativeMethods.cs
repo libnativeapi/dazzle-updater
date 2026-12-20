@@ -30,6 +30,13 @@ internal static partial class NativeMethods
     [LibraryImport(Library)]
     internal static partial nint dazzle_updater_get_current_version();
 
+    [LibraryImport(Library)]
+    internal static partial void dazzle_updater_set_test_flight_build_comparison_enabled([MarshalAs(UnmanagedType.U1)] bool enabled);
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool dazzle_updater_is_test_flight_build_comparison_enabled();
+
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void dazzle_updater_set_public_key(string? publicKey);
 

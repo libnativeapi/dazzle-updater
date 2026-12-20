@@ -431,3 +431,64 @@ DAZZLE_TEST(release_index_diagnoses_when_all_compatible_assets_have_unsupported_
   EXPECT_EQ(no_installer.error_code, std::string("unsupported-format"));
   EXPECT_TRUE(no_installer.error.find("zip") != std::string::npos);
 }
+
+DAZZLE_TEST(testflight_build_comparison_is_opt_in_and_scoped_to_testflight) {
+  UpdateQuery query;
+  query.current_version = "1.0.0+9";
+  query.distribution = "testflight";
+  const auto check = [&](const std::string& releases) {
+    Outcome out;
+    out.ok = ParseReleaseIndex(R"({"schema":1,"releases":[)" + releases + "]}",
+                               query, &out.release, &out.found, &out.error, &out.error_code);
+    EXPECT_TRUE(out.ok);
+    return out;
+  };
+  const std::string build = R"({"version":"1.0.0+10","displayVersion":"1.0",
+    "distributions":["testflight","appstore","msstore"],"assets":[]})";
+  EXPECT_FALSE(check(build).found);
+  query.compare_testflight_builds = true;
+  const auto result = check(build);
+  EXPECT_TRUE(result.found);
+  EXPECT_EQ(result.release.version, std::string("1.0.0+10"));
+  EXPECT_EQ(result.release.display_version, std::string("1.0+10"));
+  EXPECT_EQ(result.release.action, std::string("open-store"));
+  EXPECT_TRUE(result.release.download_url.empty());
+  for (const char* current : {"1.0+10", "1.0+11", "1.0", "1.0+abc", "1.0+2..1",
+                              "1.0+18446744073709551616", "1.1+1"}) {
+    query.current_version = current;
+    EXPECT_FALSE(check(build).found);
+  }
+  query.current_version = "1.0+9";
+  for (const char* distribution : {"appstore", "msstore"}) {
+    query.distribution = distribution;
+    EXPECT_FALSE(check(build).found);
+  }
+  query.distribution = "standalone";
+  query.platform = "macos";
+  query.supported_formats = {"zip"};
+  EXPECT_FALSE(check(R"({"version":"1.0+10","assets":[{"platform":"macos","url":"u",
+                         "format":"zip","signature":"s"}]})").found);
+}
+
+DAZZLE_TEST(testflight_build_selection_orders_marketing_version_then_numeric_segments) {
+  UpdateQuery query;
+  query.distribution = "testflight";
+  query.compare_testflight_builds = true;
+  query.current_version = "1.0+1.9";
+  const auto pick = [&](const std::string& releases) {
+    Outcome out;
+    EXPECT_TRUE(ParseReleaseIndex(R"({"schema":1,"distribution":"testflight","releases":[)" +
+                                      releases + "]}",
+                                  query, &out.release, &out.found, &out.error, &out.error_code));
+    return out.release.version;
+  };
+  EXPECT_TRUE(pick(R"({"version":"1.0+01.09.0"},{"version":"1.0+1.8.99"},{"version":"1.0"},
+    {"version":"1.0+abc"},{"version":"1.0+2-beta"},{"version":"1.0+3..2"},
+    {"version":"0.9+99"},{"version":"1.0-beta+999"})").empty());
+  EXPECT_EQ(pick(R"({"version":"1.0+1.10"},{"version":"1.0+1.10.1"},{"version":"1.0+1.9.9"},
+    {"version":"1.0+100","channel":"beta"},{"version":"1.0+200","platform":"windows"})"),
+    std::string("1.0+1.10.1"));
+  EXPECT_EQ(pick(R"({"version":"1.1"},{"version":"1.0+99"})"), std::string("1.1"));
+  EXPECT_EQ(pick(R"({"version":"1.1+abc"},{"version":"1.1+2"},{"version":"1.1+1"},
+    {"version":"1.1"},{"version":"1.0+100"})"), std::string("1.1+2"));
+}

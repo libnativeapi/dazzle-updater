@@ -29,6 +29,14 @@ external void dazzle_updater_set_current_version(Pointer<Char> version);
 @Native<Pointer<Char> Function()>()
 external Pointer<Char> dazzle_updater_get_current_version();
 
+@Native<Void Function(Bool)>()
+external void dazzle_updater_set_test_flight_build_comparison_enabled(
+  bool enabled,
+);
+
+@Native<Bool Function()>()
+external bool dazzle_updater_is_test_flight_build_comparison_enabled();
+
 @Native<Void Function(Pointer<Char>)>()
 external void dazzle_updater_set_public_key(Pointer<Char> public_key);
 

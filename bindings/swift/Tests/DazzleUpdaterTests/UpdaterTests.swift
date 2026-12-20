@@ -30,6 +30,7 @@ final class UpdaterTests: XCTestCase {
         _ = Updater.shared.checkForUpdates()
         Updater.shared.currentVersion = nil
         Updater.shared.publicKey = nil
+        Updater.shared.isTestFlightBuildComparisonEnabled = false
         super.tearDown()
     }
 
@@ -187,6 +188,20 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(updater.updateStoreURL, "https://testflight.apple.com/join/AbCdEf12")
         XCTAssertFalse(updater.downloadUpdate())
         XCTAssertEqual(updater.errorCode, "no-update")
+
+        updater.channel = "stable"
+        updater.currentVersion = "1.0.0+25"
+        updater.storeURL = "https://testflight.apple.com/join/AbCdEf12"
+        XCTAssertFalse(updater.isTestFlightBuildComparisonEnabled)
+        XCTAssertTrue(updater.checkForUpdates())
+        XCTAssertFalse(updater.isUpdateAvailable)
+        updater.isTestFlightBuildComparisonEnabled = true
+        XCTAssertTrue(updater.checkForUpdates())
+        XCTAssertEqual(updater.updateVersion, "1.0.0+26")
+        XCTAssertEqual(updater.updateDisplayVersion, "1.0.0+26")
+        XCTAssertEqual(updater.updateAction, "open-store")
+        XCTAssertFalse(updater.downloadUpdate())
+        XCTAssertFalse(updater.installUpdate())
         #endif
     }
 

@@ -133,6 +133,16 @@ std::string Updater::GetCurrentVersion() const {
   }
 }
 
+void Updater::SetTestFlightBuildComparisonEnabled(bool enabled) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  test_flight_build_comparison_enabled_ = enabled;
+}
+
+bool Updater::IsTestFlightBuildComparisonEnabled() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return test_flight_build_comparison_enabled_;
+}
+
 void Updater::SetPublicKey(const std::string& public_key) {
   std::lock_guard<std::mutex> lock(mutex_);
   public_key_ = public_key;
@@ -229,6 +239,7 @@ bool Updater::CheckForUpdates() {
       query.system_version = SystemVersion();
       query.channel = channel;
       query.distribution = distribution;
+      query.compare_testflight_builds = test_flight_build_comparison_enabled_;
       query.supported_formats = SystemSupportedInstallFormats();
     } catch (...) {
       error_message_ = "the platform could not report the machine's version";

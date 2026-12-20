@@ -51,6 +51,7 @@ struct UpdateQuery {
   /// Package formats the running platform's installer can apply (lowercase, e.g. {"zip"}
   /// on macOS/Linux, {"exe", "msi"} on Windows).
   std::vector<std::string> supported_formats;
+  bool compare_testflight_builds = false;  ///< Compare numeric +build only on TestFlight.
 };
 
 /**

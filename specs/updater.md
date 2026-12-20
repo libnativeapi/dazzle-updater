@@ -112,6 +112,10 @@ std::string GetSource() const;
 void SetCurrentVersion(const std::string& version);
 std::string GetCurrentVersion() const;
 
+// 仅 TestFlight 可选。同版本比较 + 后的点分数字，默认关闭，见 release-index.md。
+void SetTestFlightBuildComparisonEnabled(bool enabled);
+bool IsTestFlightBuildComparisonEnabled() const;
+
 // 校验安装包签名的 Ed25519 公钥，Base64 编码（32 字节）。商店分发仅检查和打开商店时可不设置。
 void SetPublicKey(const std::string& public_key);
 std::string GetPublicKey() const;
@@ -324,6 +328,7 @@ struct UpdateQuery {
   std::string system_version;       // 如 "14.5"、"10.0.22631"
   std::string channel = "stable";           // "stable" | "beta" | "dev"
   std::string distribution = "standalone";  // "standalone" | "appstore" | "msstore" | "testflight"
+  bool compare_testflight_builds = false;
   std::vector<std::string> supported_formats;  // 平台安装器支持的格式，如 {"zip"} 或 {"exe", "msi"}
 };
 

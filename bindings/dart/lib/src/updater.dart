@@ -64,6 +64,19 @@ final class Updater {
     (versionPtr) => dazzle_updater_set_current_version(versionPtr),
   );
 
+  /// Whether TestFlight build comparison is enabled.
+  ///
+  /// Compare numeric build metadata for TestFlight releases of the same version.
+  ///
+  /// Pass the build in `currentVersion` and the release index's version, e.g.
+  /// "1.0.0+9" and "1.0.0+10". Missing or non-numeric builds cannot trigger a
+  /// same-version update. Other distributions always ignore build metadata.
+  bool get isTestFlightBuildComparisonEnabled =>
+      dazzle_updater_is_test_flight_build_comparison_enabled();
+
+  set isTestFlightBuildComparisonEnabled(bool value) =>
+      dazzle_updater_set_test_flight_build_comparison_enabled(value);
+
   /// Get the public key that installer signatures are verified against.
   ///
   /// Returns the key set with `publicKey`, or "" if none has been set.

@@ -42,6 +42,23 @@ char* dazzle_updater_get_current_version(void) {
   }
 }
 
+void dazzle_updater_set_test_flight_build_comparison_enabled(bool enabled) {
+  try {
+    dazzle_updater::Updater::GetInstance().SetTestFlightBuildComparisonEnabled(enabled);
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_set_test_flight_build_comparison_enabled");
+  }
+}
+
+bool dazzle_updater_is_test_flight_build_comparison_enabled(void) {
+  try {
+    return dazzle_updater::Updater::GetInstance().IsTestFlightBuildComparisonEnabled();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_is_test_flight_build_comparison_enabled");
+    return false;
+  }
+}
+
 void dazzle_updater_set_public_key(const char* public_key) {
   try {
     dazzle_updater::Updater::GetInstance().SetPublicKey(std::string(public_key ? public_key : ""));

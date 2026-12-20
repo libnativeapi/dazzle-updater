@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,23 @@ namespace {
 
 constexpr int kSchema = 1;
 constexpr const char* kUniversalArch = "universal";
+
+// Reuse Version's zero-padding and overflow checks, but accept only decimal segments.
+// A missing build is distinct from build zero.
+std::optional<Version> NumericBuild(const std::string& version) {
+  const size_t plus = version.find('+');
+  if (plus == std::string::npos) {
+    return std::nullopt;
+  }
+  const size_t end = version.find_last_not_of(" \t\n\r\f\v");
+  const std::string build = version.substr(plus + 1, end - plus);
+  Version parsed;
+  if (build.find_first_not_of("0123456789.") != std::string::npos ||
+      !Version::Parse(build, &parsed)) {
+    return std::nullopt;
+  }
+  return parsed;
+}
 
 /// Reads a required, non-empty string field.
 bool RequiredString(const nlohmann::json& object, const char* key, std::string* value) {
@@ -353,6 +371,9 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
         root_dist_it->is_string() ? ToLowerAscii(root_dist_it->get<std::string>()) : "";
   }
 
+  const bool compare_builds = query_distribution == "testflight" && query.compare_testflight_builds;
+  const auto current_build = compare_builds ? NumericBuild(query.current_version) : std::nullopt;
+  std::optional<Version> best_build;
   bool have_best = false;
   Version best_version;
   Release best;
@@ -369,7 +390,10 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
     if (!Version::Parse(candidate.version, &candidate_version)) {
       continue;  // An invalid version cannot be compared, so the release is skipped.
     }
-    if (candidate_version.CompareTo(current) <= 0) {
+    const int vs_current = candidate_version.CompareTo(current);
+    const auto build = compare_builds ? NumericBuild(candidate.version) : std::nullopt;
+    if (vs_current < 0 || (vs_current == 0 &&
+                           (!build || !current_build || build->CompareTo(*current_build) <= 0))) {
       continue;
     }
 
@@ -440,19 +464,29 @@ bool ParseReleaseIndex(const std::string& document, const UpdateQuery& query, Re
       candidate.store_url = dist_match.store_url;
     }
 
-    if (have_best && candidate_version.CompareTo(best_version) <= 0) {
-      continue;
+    if (have_best) {
+      // For a newer marketing version, prefer a known build over an unknown one.
+      const int vs_best = candidate_version.CompareTo(best_version);
+      if (vs_best < 0 || (vs_best == 0 &&
+                          (!build || (best_build && build->CompareTo(*best_build) <= 0)))) {
+        continue;
+      }
     }
 
     candidate.channel = query_channel;
     candidate.distribution = query_distribution;
     candidate.display_version = candidate.version;
     OptionalString(entry, "displayVersion", &candidate.display_version);
+    if (build && !candidate.display_version.empty() &&
+        candidate.display_version.find('+') == std::string::npos) {
+      candidate.display_version += candidate.version.substr(candidate.version.find('+'));
+    }
     OptionalString(entry, "releaseNotes", &candidate.release_notes);
     OptionalString(entry, "releaseNotesUrl", &candidate.release_notes_url);
 
     best = candidate;
     best_version = candidate_version;
+    best_build = build;
     have_best = true;
   }
 

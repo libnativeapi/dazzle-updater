@@ -53,6 +53,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "releaseNotesUrl": notes_url,
                     "assets": [],
                 }
+            if distribution == "testflight" and channel == "stable":
+                release["version"] = "1.0.0+26"
+                release["displayVersion"] = "1.0.0"
             body = json.dumps({
                 "schema": 1,
                 "releases": [release],

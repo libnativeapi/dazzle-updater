@@ -84,6 +84,22 @@ func (*Updater) SetCurrentVersion(version string) {
 	C.dazzle_updater_set_current_version(cArg0)
 }
 
+// IsTestFlightBuildComparisonEnabled: Whether TestFlight build comparison is enabled.
+func (*Updater) IsTestFlightBuildComparisonEnabled() bool {
+	return bool(C.dazzle_updater_is_test_flight_build_comparison_enabled())
+}
+
+// SetTestFlightBuildComparisonEnabled: Compare numeric build metadata for TestFlight releases of the same version.
+//
+// Pass the build in `SetCurrentVersion()` and the release index's version, e.g.
+// "1.0.0+9" and "1.0.0+10". Missing or non-numeric builds cannot trigger a
+// same-version update. Other distributions always ignore build metadata.
+//
+// - `enabled`: Whether to compare TestFlight builds (default false).
+func (*Updater) SetTestFlightBuildComparisonEnabled(enabled bool) {
+	C.dazzle_updater_set_test_flight_build_comparison_enabled(C.bool(enabled))
+}
+
 // PublicKey: Get the public key that installer signatures are verified against.
 //
 // Returns the key set with `SetPublicKey()`, or "" if none has been set.

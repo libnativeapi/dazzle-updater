@@ -146,3 +146,28 @@ requiring HTTP skip when the native core lacks an HTTP implementation.
 ## License
 
 MIT
+
+## TestFlight builds
+
+For an index entry such as
+`{"version":"1.0.0+26","distribution":"testflight","assets":[]}`,
+pass the marketing version and build together. Call this from a running macOS app.
+
+```swift
+func configureTestFlight(index: String, publicLink: String) {
+    let updater = Updater.shared
+    ReleaseIndexSource.shared.url = index
+    updater.distribution = "testflight"
+    updater.storeURL = publicLink
+    updater.isTestFlightBuildComparisonEnabled = true
+    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+       let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+        updater.currentVersion = "\(version)+\(build)"  // e.g. 1.0.0+25
+    }
+    _ = UpdaterUI.shared.checkForUpdatesInBackground()
+}
+```
+
+Use `UpdaterUI.shared.checkForUpdates()` for a menu action. Both checks use the
+same selection rules. Only the user's confirmation opens TestFlight. The flag
+defaults to false and has no effect on any other distribution.

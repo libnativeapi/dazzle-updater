@@ -15,6 +15,8 @@ extern "C" {
     pub fn dazzle_updater_get_source() -> *mut c_char;
     pub fn dazzle_updater_set_current_version(version: *const c_char);
     pub fn dazzle_updater_get_current_version() -> *mut c_char;
+    pub fn dazzle_updater_set_test_flight_build_comparison_enabled(enabled: bool);
+    pub fn dazzle_updater_is_test_flight_build_comparison_enabled() -> bool;
     pub fn dazzle_updater_set_public_key(public_key: *const c_char);
     pub fn dazzle_updater_get_public_key() -> *mut c_char;
     pub fn dazzle_updater_set_channel(channel: *const c_char);
