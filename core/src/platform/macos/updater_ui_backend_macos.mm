@@ -1193,10 +1193,7 @@ void DrawOnMain(const UiContent& content) {
   // A different window: the spec has the new one open where the old one was, so the
   // change reads as an in-place replacement.
   const NSRect previous = have_window ? g_window.frame : NSZeroRect;
-  NSWindowStyleMask mask = NSWindowStyleMaskTitled;
-  if (content.window != UiWindow::kUpdatePermission) {
-    mask |= NSWindowStyleMaskClosable;  // SUUpdatePermissionPrompt.xib: titled only
-  }
+  NSWindowStyleMask mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
   if (content.window == UiWindow::kUpdateAvailable) {
     mask |= NSWindowStyleMaskMiniaturizable;  // SUUpdateAlert.xib
   }
@@ -1215,8 +1212,6 @@ void DrawOnMain(const UiContent& content) {
     window.titlebarAppearsTransparent = YES;
     window.titleVisibility = NSWindowTitleHidden;
     window.movableByWindowBackground = YES;
-  } else if (content.window == UiWindow::kUpdatePermission) {
-    window.titleVisibility = NSWindowTitleHidden;  // the prompt has no title of its own
   }
   window.releasedWhenClosed = NO;  // this module holds the window until the process ends
   window.delegate = Delegate();

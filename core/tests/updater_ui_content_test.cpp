@@ -307,6 +307,7 @@ DAZZLE_TEST(updater_ui_content_words_the_windows_in_simplified_chinese) {
   permission.strings = &Chinese();
   permission.show_automatic_downloads = true;
   const UiContent permission_content = BuildContent(permission);
+  EXPECT_EQ(permission_content.window_title, "软件更新");
   EXPECT_EQ(permission_content.heading, "要自动检查更新吗？");
   EXPECT_EQ(permission_content.buttons[0].label, "不检查");
   EXPECT_EQ(permission_content.buttons[1].label, "自动检查");

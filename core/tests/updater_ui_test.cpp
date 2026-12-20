@@ -815,23 +815,25 @@ DAZZLE_TEST(updater_ui_a_silent_check_asks_before_the_first_one) {
   EXPECT_FALSE(preferences.automatic_downloads);
 }
 
-DAZZLE_TEST(updater_ui_dont_check_turns_silent_checks_off) {
-  Fixture fixture;
-  fixture.runner->CheckForUpdatesInBackground();
-  fixture.backend.Send(UiEventKind::kSecondary);
-  fixture.runner->WaitForIdle();
+DAZZLE_TEST(updater_ui_dont_check_and_close_turn_silent_checks_off) {
+  for (const auto answer : {UiEventKind::kSecondary, UiEventKind::kClose}) {
+    Fixture fixture;
+    fixture.runner->CheckForUpdatesInBackground();
+    fixture.backend.Send(answer);
+    fixture.runner->WaitForIdle();
 
-  const UiPreferences preferences = fixture.Preferences();
-  EXPECT_TRUE(preferences.automatic_checks_answered);
-  EXPECT_FALSE(preferences.automatic_checks);
-  EXPECT_EQ(fixture.port.checks.load(), 0);
-  EXPECT_FALSE(fixture.runner->IsAutomaticChecksEnabled());
+    const UiPreferences preferences = fixture.Preferences();
+    EXPECT_TRUE(preferences.automatic_checks_answered);
+    EXPECT_FALSE(preferences.automatic_checks);
+    EXPECT_EQ(fixture.port.checks.load(), 0);
+    EXPECT_FALSE(fixture.runner->IsAutomaticChecksEnabled());
 
-  // The next silent check does nothing at all.
-  fixture.runner->CheckForUpdatesInBackground();
-  fixture.runner->WaitForIdle();
-  EXPECT_EQ(fixture.port.checks.load(), 0);
-  EXPECT_EQ(fixture.backend.Draws(), 1);  // only the question that was asked
+    // The next silent check does nothing at all.
+    fixture.runner->CheckForUpdatesInBackground();
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), 0);
+    EXPECT_EQ(fixture.backend.Draws(), 1);  // only the question that was asked
+  }
 }
 
 DAZZLE_TEST(updater_ui_the_permission_prompt_keeps_the_automatic_downloads_answer) {

@@ -256,7 +256,7 @@ stateDiagram-v2
 | 应用图标；"要自动检查更新吗？"；"{应用名} 可以自动检查新版本。你随时可以在 {应用名} 菜单中手动检查更新。"；复选框"自动下载并安装更新"（`IsAutomaticDownloadsAllowed()` 为 false 时不显示） | 不检查 · **自动检查** |
 
 - "自动检查"：写入 `SetAutomaticChecksEnabled(true)` 和复选框的值，然后继续这次静默检查。
-- "不检查"或关闭窗口：写入 `SetAutomaticChecksEnabled(false)`，这次和以后的静默检查都什么都不做。
+- “不检查”、关闭窗口或按 Esc：写入 `SetAutomaticChecksEnabled(false)`，这次和以后的静默检查都什么都不做。
 - `CheckForUpdates()` 不询问，也不改动这个回答：用户主动检查走完整流程，是否自动检查仍留到第一次
   静默检查时再问。
 - 应用在询问前调用过 `SetAutomaticChecksEnabled()` 的，不再询问。
@@ -353,8 +353,9 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     107 高（最小 213 × 107）；图标在 (20, 4)；标题（粗体）与其下 8 pt 的进度条组成的块以图标为中心
     垂直居中、左边线 92、右边距 20；按钮在该块下 8 pt、距底与距右各 20。
     状态文字与按钮**同一条基线**、从 92 起、与按钮至少相距 25。
-  - **UpdatePermissionWindow** = `Sparkle/SUUpdatePermissionPrompt.xib`：仅 `Titled`，没有关闭按钮，
-    无标题；内容 437 宽，一个间距为 0 的 stack：提问行——图标在 (23, 18)，问题距顶 20、13 pt 粗体，
+  - **UpdatePermissionWindow** 使用与状态窗口相同的 `Titled | Closable` 标题栏，显示“软件更新”。
+    内容沿用 `Sparkle/SUUpdatePermissionPrompt.xib` 的布局，宽 437，行间距为 0。
+    提问行——图标在 (23, 18)，问题距顶 20、13 pt 粗体，
     说明在其下 8 pt、11 pt、不低于 34 高，两者从 106 起到右边距 20；勾选框行——勾选框上方 6 pt、
     从 106 起；回答行——按钮上方 15 pt、下方 20 pt，"自动检查"靠右边距 20，"不检查"在其左 14 pt。
     dazzle updater 不收集匿名系统信息，Sparkle 那两行不画。
@@ -370,7 +371,7 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     1 pt `separatorColor` 边框、`textBackgroundColor` 填充，内容视图按 5 pt 圆角裁切。
   - 文案也取自 Sparkle：`Sparkle/Base.lproj/Sparkle.strings` 与 `Sparkle/zh_CN.lproj/Sparkle.strings`
     （"Remind Me Later/稍后提醒我"、"Installing update…/正在安装更新…"、"Update Error!/更新错误！"、
-    各错误码的整句文案等）。窗口标题：检查、已是最新、出错为"软件更新"，下载/就绪/安装为"正在更新{应用名}"。
+    各错误码的整句文案等）。窗口标题：询问自动检查、检查、已是最新、出错为"软件更新"，下载/就绪/安装为"正在更新{应用名}"。
   - 由系统绘制、模块不重做的部分：控件本身、窗口圆角与标题栏、红绿灯、窗口阴影、缩放；缩放时说明框
     跟着窗口伸缩，其余各行贴着自己的边（autoresizing）。
 - Windows 的已实现后端使用 WinUI 3，位于 core；以下自绘路线为设计参考：
@@ -397,7 +398,7 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     - **尺寸按内容区给**（`AppWindow.ResizeClient` + 每显示器 DPI 缩放），高度按内容实测
       （Update 窗口有更新说明时为 370，可调整大小）。`ResizeClient` 会在请求值上**再加一个系统标题栏**，
       即使内容已经延伸进标题栏，所以按第一次得到的客户区校正一次。
-      Permission 用**无标题栏的独立窗口**（无关闭按钮、Esc = 不检查、不画标题）。
+      三个窗口共用 32 DIP 高的可拖动标题栏和系统关闭按钮。
     - 关闭按钮经 `AppWindow.Closing` 取消后报给状态机（Installing 时不报，窗口关不掉）；Esc 同关闭，
       回车按默认按钮；默认按钮用 WinUI 的 `AccentButtonStyle`，颜色默认取宿主合并的主题资源，
       深色时标题栏按钮的颜色一并设置。更新说明与其它平台一样经 md4c 渲染进 `RichTextBlock`，
@@ -411,10 +412,9 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
   - UpdateAvailableWindow：默认 532 × 370，最小 462 × 150，可调整大小；更新说明区域最小高 200 pt、
     6 px 圆角与 1 px 描边（一条 GTK CSS）。
   - UpdateStatusWindow：宽 400，高按内容（图标 64 + 文字/进度条 + 按钮行 ≈ 150），固定大小。
-  - UpdatePermissionWindow：宽 437，高按内容；标题栏没有关闭按钮（`set_show_title_buttons(FALSE)`
-    与 `set_deletable(FALSE)`），用户必须回答，Esc 等同"不检查"。
-  - 标题栏是 GTK 的客户端装饰：状态窗口显示标题，Available 与 Permission 只把标题留给窗口列表
-    （与原型一致，标题区留空），拖动、缩放与按钮都由系统给。
+  - UpdatePermissionWindow：宽 437，高按内容。标题栏显示“软件更新”和关闭按钮。按钮位置跟随桌面布局，
+    桌面未配置关闭按钮时在右侧补上。
+  - 标题栏使用 GTK 的客户端装饰。状态窗口和询问窗口显示标题，Available 的标题只留给窗口列表。
   - 强调色与按钮风格默认取主题：默认按钮加 `suggested-action`、同时**把键盘焦点给它**
     （`gtk_widget_grab_focus()`）——GTK 默认把焦点给第一个可聚焦的控件，不这样做的话回车会按到
     "以后再说"，而不是默认按钮；回车由 `gtk_window_set_default_widget()` 承接，Esc 由窗口的按键
@@ -447,17 +447,16 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
       （`GtkSwitch`）：未选中是 4% 填充、40% 描边、16 px 的旋钮取前景色变暗 1.25 倍；选中是
       18% 填充、无描边、旋钮取前景色；圆角大于 0 时是胶囊，否则是方的；点行内任意处都能切换。
     - 更新说明框用 `dark_background`、同一种描边；链接、进度条用 `accent`，文本选区用 `selection`。
-    - 窗口**不装 GtkHeaderBar**：Omarchy 的窗口没有标题栏（Hyprland 只画边框），GTK 在合成器要求
-      服务端装饰时自己也不画头栏，除非被强塞一个标题栏控件；三个窗口因此和桌面上其他窗口一样是
-      一块光板，用合成器的快捷键关闭，标题仍留给窗口列表。
+    - 在 Omarchy 上，询问自动检查的窗口使用 `GtkHeaderBar` 显示标题和关闭按钮。其余窗口沿用
+      Hyprland 的无标题栏布局，标题保留在窗口列表中，可用合成器快捷键关闭。
     - 文件在每次画窗口时重读、变了才换 CSS，所以运行中切换主题会落到下一个窗口。
       `XDG_CURRENT_DESKTOP` 含 GNOME 时不读该文件，GNOME 下的行为不变；
       `DAZZLE_OMARCHY_COLORS=<colors.toml>` 可在任何机器上指定一份调色板，供预览工具使用。
   - 应用是 `GtkApplication` 且有活动窗口时，更新窗口设为该窗口的 transient（对话框）：停留在应用窗口
     之上，Hyprland 这类平铺合成器会把它浮动显示而不是平铺成整屏；被替换的旧窗口不作父窗口，新窗口
     继承旧窗口的父窗口。
-- 窗口标题：两个更新窗口在 Checking/UpToDate/Error 时为"软件更新"，在 Downloading/Ready/Installing 时为
-  "正在更新{应用名}"（Sparkle 的 `Updating %@`）；UpdatePermissionWindow 没有标题。
+- 窗口标题：Permission、Checking、UpToDate、Error 使用“软件更新”，Downloading、Ready、Installing
+  使用“正在更新{应用名}”（Sparkle 的 `Updating %@`）。
 
 ## 平台可用性
 

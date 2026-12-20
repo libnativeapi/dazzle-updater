@@ -4,7 +4,7 @@ import './window.css'
 
 export interface WindowControls {
   /** `false` draws the control disabled (macOS) or leaves it out (Windows). */
-  close?: boolean
+  close?: boolean | { label: string; onClick: () => void }
   minimize?: boolean
   zoom?: boolean
 }
@@ -45,8 +45,7 @@ export interface WindowProps {
  * content view below it. On macOS the controls are the traffic lights on the
  * leading edge; on Windows the caption buttons on the trailing edge; on Linux
  * the desktop's own headerbar buttons on the trailing edge — Close alone on
- * GNOME, all three on Ubuntu and KDE — and none at all under Omarchy's tiling
- * compositor, which draws no titlebar.
+ * GNOME, all three on Ubuntu and KDE. Omarchy normally hides the header bar.
  */
 export function Window({
   title,
@@ -93,13 +92,33 @@ export function Window({
   )
 }
 
+/** Keep decorative controls on static windows. An interactive close button handles
+ * its own pointer and Return events before the desktop drag and default action. */
+function CloseControl({ close, children, ...props }: { close: WindowControls['close']; children: ReactNode }) {
+  if (typeof close !== 'object') {
+    return <span {...props} data-disabled={close ? undefined : ''}>{children}</span>
+  }
+  return (
+    <button
+      {...props}
+      type="button"
+      aria-label={close.label}
+      onPointerDown={event => event.stopPropagation()}
+      onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}
+      onClick={close.onClick}
+    >
+      {children}
+    </button>
+  )
+}
+
 /** The traffic lights. Hovering the group shows each enabled light's glyph, as AppKit does. */
 function TrafficLights({ controls }: { controls: WindowControls }) {
   return (
-    <div className="window__traffic" aria-hidden>
-      <span data-light="close" data-disabled={controls.close ? undefined : ''}>
+    <div className="window__traffic" aria-hidden={typeof controls.close !== 'object'}>
+      <CloseControl data-light="close" close={controls.close}>
         <svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" /></svg>
-      </span>
+      </CloseControl>
       <span data-light="minimize" data-disabled={controls.minimize ? undefined : ''}>
         <svg viewBox="0 0 12 12"><path d="M2.8 6h6.4" /></svg>
       </span>
@@ -114,7 +133,7 @@ function TrafficLights({ controls }: { controls: WindowControls }) {
 function CaptionButtons({ controls }: { controls: WindowControls }) {
   const sizing = controls.minimize || controls.zoom
   return (
-    <div className="window__caption" aria-hidden>
+    <div className="window__caption" aria-hidden={typeof controls.close !== 'object'}>
       {sizing && (
         <>
           <span data-caption="minimize" data-disabled={controls.minimize ? undefined : ''}>
@@ -125,9 +144,9 @@ function CaptionButtons({ controls }: { controls: WindowControls }) {
           </span>
         </>
       )}
-      <span data-caption="close" data-disabled={controls.close ? undefined : ''}>
+      <CloseControl data-caption="close" close={controls.close}>
         <svg viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" /></svg>
-      </span>
+      </CloseControl>
     </div>
   )
 }
@@ -135,7 +154,7 @@ function CaptionButtons({ controls }: { controls: WindowControls }) {
 /** Linux headerbar buttons. Which of them a desktop shows is decided in `window.css`. */
 function HeaderbarButtons({ controls }: { controls: WindowControls }) {
   return (
-    <div className="window__headerbar" aria-hidden>
+    <div className="window__headerbar" aria-hidden={typeof controls.close !== 'object'}>
       {controls.minimize && (
         <span data-headerbar="minimize">
           <svg viewBox="0 0 16 16" data-glyph="gnome"><path d="M4.5 11.5h7" /></svg>
@@ -148,10 +167,10 @@ function HeaderbarButtons({ controls }: { controls: WindowControls }) {
           <svg viewBox="0 0 16 16" data-glyph="kde"><path d="M4 10l4-4 4 4" /></svg>
         </span>
       )}
-      <span data-headerbar="close" data-disabled={controls.close ? undefined : ''}>
+      <CloseControl data-headerbar="close" close={controls.close}>
         <svg viewBox="0 0 16 16" data-glyph="gnome"><path d="M5 5l6 6M11 5l-6 6" /></svg>
         <svg viewBox="0 0 16 16" data-glyph="kde"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
-      </span>
+      </CloseControl>
     </div>
   )
 }

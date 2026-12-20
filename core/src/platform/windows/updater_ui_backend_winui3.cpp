@@ -1062,34 +1062,26 @@ class WinUi3Backend final : public UiBackend {
     // No Mica or other backdrop: the window is the system's solid page background, like
     // a dialog, not a tinted sheet of the wallpaper.
 
-    // The update and status windows draw their own 32 pt title bar on that background,
-    // which is how Sparkle's transparent title bars read. The permission prompt has no
-    // title at all: its caption is hidden, and Sparkle's prompt is untitled.
-    const bool draws_title_bar = kind != WindowKind::kPermission;
+    // All three windows use the same draggable title bar and system caption buttons.
     auto bar = controls::Grid();
-    bar.Height(draws_title_bar ? kTitleBarHeight : 0.0);
+    bar.Height(kTitleBarHeight);
     bar.Padding(xaml::Thickness{12, 0, 12, 0});
-    if (draws_title_bar) {
-      state.title = Text(content.window_title, kCaptionSize);
-      state.title.Foreground(SecondaryText());
-      state.title.TextWrapping(xaml::TextWrapping::NoWrap);
-      state.title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
-      state.title.VerticalAlignment(xaml::VerticalAlignment::Center);
-      bar.Children().Append(state.title);
-    }
-    state.window.ExtendsContentIntoTitleBar(draws_title_bar);
-    if (draws_title_bar) {
-      state.window.SetTitleBar(bar);
-      ThemeCaptionButtons(state.window);
-    }
+    state.title = Text(content.window_title, kCaptionSize);
+    state.title.Foreground(SecondaryText());
+    state.title.TextWrapping(xaml::TextWrapping::NoWrap);
+    state.title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+    state.title.VerticalAlignment(xaml::VerticalAlignment::Center);
+    bar.Children().Append(state.title);
+    state.window.ExtendsContentIntoTitleBar(true);
+    state.window.SetTitleBar(bar);
+    ThemeCaptionButtons(state.window);
 
     auto root = controls::Grid();
     state.accent.Apply(root, content.accent_color);
     root.Background(PageBackground());
     root.RowDefinitions().Append(controls::RowDefinition());
     root.RowDefinitions().Append(controls::RowDefinition());
-    root.RowDefinitions().GetAt(0).Height(
-        xaml::GridLengthHelper::FromPixels(draws_title_bar ? kTitleBarHeight : 0.0));
+    root.RowDefinitions().GetAt(0).Height(xaml::GridLengthHelper::FromPixels(kTitleBarHeight));
     root.RowDefinitions().GetAt(1).Height(
         xaml::GridLengthHelper::FromValueAndType(1, xaml::GridUnitType::Star));
     controls::Grid::SetRow(bar, 0);
@@ -1294,9 +1286,6 @@ class WinUi3Backend final : public UiBackend {
       controls::Grid::SetRow(layout, 1);
       state.root.Children().Append(layout);
     } else {
-      // The permission prompt: Sparkle's geometry, with no caption bar — the question has to
-      // be answered, and Escape is the keyboard's "Don't Check".
-      HideCaption(state.window);
       auto layout = controls::Grid();
       layout.Padding(xaml::Thickness{23, 18, 20, 20});
       layout.ColumnSpacing(19);
@@ -1357,9 +1346,7 @@ class WinUi3Backend final : public UiBackend {
   void UpdateWindow(WindowState& state, const UiContent& content) {
     state.closable = content.closable;
     state.window.Title(winrt::to_hstring(content.window_title));
-    if (state.title) {
-      state.title.Text(winrt::to_hstring(content.window_title));
-    }
+    state.title.Text(winrt::to_hstring(content.window_title));
     if (state.heading) {
       state.heading.Text(winrt::to_hstring(content.heading));
     }
@@ -1623,14 +1610,6 @@ class WinUi3Backend final : public UiBackend {
       bar.ButtonHoverBackgroundColor(hover);
       bar.ButtonPressedBackgroundColor(hover);
     } catch (...) {
-    }
-  }
-
-  static void HideCaption(xaml::Window const& window) {
-    if (auto app_window = AppWindowOf(window)) {
-      if (auto presenter = app_window.Presenter().try_as<windowing::OverlappedPresenter>()) {
-        presenter.SetBorderAndTitleBar(true, false);
-      }
     }
   }
 

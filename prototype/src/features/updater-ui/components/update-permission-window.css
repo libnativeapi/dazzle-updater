@@ -1,8 +1,7 @@
 /*
  * SUUpdatePermissionPrompt: from Sparkle 2.x `Sparkle/SUUpdatePermissionPrompt.xib`.
  *
- * The window's content is 437 pt wide and its style mask is Titled alone — no close
- * button, no resize: the user answers it. The icon is 64 pt at (23, 18); the text column
+ * The fixed-width content is 437 pt wide. The icon is 64 pt at (23, 18); the text column
  * begins 19 pt after it, which is 106 pt from the window's edge, and the content stops
  * 20 pt from the trailing edge. The question is 13 pt bold, 20 pt from the top and 8 pt
  * above the line under it. The check box and the two answers follow in that same column,
@@ -40,7 +39,19 @@
   min-width: 101px;
 }
 
-/* Omarchy: no titlebar, so the window's own top inset replaces the 18pt under it. */
-:root[data-desktop='omarchy'] .update-permission-window {
+/* GTK supplies the permission prompt's header even on a tiling desktop. */
+:root[data-desktop='omarchy'] .window--permission .window__titlebar {
+  display: flex;
+  height: 46px;
+  border-bottom: 1px solid var(--separator);
+}
+
+:root[data-desktop='omarchy'] .window--permission .window__headerbar {
+  inset-inline-end: 0;
+  --headerbar-button-size: 46px;
+  --headerbar-button-bg: var(--omarchy-fill);
+}
+
+:root[data-desktop='omarchy'] .window--permission .window__content {
   padding-top: 0;
 }

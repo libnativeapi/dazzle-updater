@@ -29,11 +29,9 @@ export function UpdatePermissionWindow({ appName, automaticDownloadsAllowed = tr
 
   return (
     <Window
-      // SUUpdatePermissionPrompt.xib: Titled alone — no close button, no resize and no
-      // title of its own — with a 437 pt content. Sparkle's anonymous system profile
-      // section is not drawn: dazzle_updater does not collect one (specs/updater-ui.md).
-      title=""
-      controls={{ close: false, minimize: false, zoom: false }}
+      className="window--permission"
+      title={t.softwareUpdate}
+      controls={{ close: { label: t.dontCheck, onClick: onDeny }, minimize: false, zoom: false }}
       width={437}
     >
       <div className="update-permission-window">

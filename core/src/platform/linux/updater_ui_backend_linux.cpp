@@ -1136,27 +1136,24 @@ void DrawOnMain(const UiContent& content) {
   // The class the module's own CSS is scoped to, so it never reaches the host's windows.
   gtk_widget_add_css_class(window, "dazzle_updater");
   gtk_window_set_title(GTK_WINDOW(window), content.window_title.c_str());
-  if (OmarchyActive()) {
-    // Omarchy's windows have no title bars: Hyprland draws a border and nothing else, and
-    // GTK gives its header bar up when the compositor asks for server-side decorations —
-    // unless a title bar widget is forced onto the window. So none is: the window is a
-    // bare panel like every other window on that desktop, closed with the compositor's
-    // own key, and the title stays with the window for the window list.
-  } else {
+  // Hyprland normally supplies only a border. Give the permission prompt a
+  // client-side title and close button there too, as on other desktops.
+  if (!OmarchyActive() || content.window == UiWindow::kUpdatePermission) {
     GtkWidget* header = gtk_header_bar_new();
     gtk_window_set_titlebar(GTK_WINDOW(window), header);
-    if (content.window != UiWindow::kUpdateStatus) {
-      // The update and permission windows keep their title for the window list, but do
-      // not draw it — the prototype hides it for exactly these two.
+    if (content.window == UiWindow::kUpdateAvailable) {
+      // Keep the title in the window list but leave the header blank.
       gtk_header_bar_set_title_widget(GTK_HEADER_BAR(header), gtk_label_new(""));
+    } else if (content.window == UiWindow::kUpdatePermission) {
+      // Some tiling desktops set gtk-decoration-layout to ":" (no buttons).
+      // Respect the desktop's button placement whenever it includes Close.
+      gchar* layout = nullptr;
+      g_object_get(gtk_widget_get_settings(window), "gtk-decoration-layout", &layout, nullptr);
+      if (layout == nullptr || g_strstr_len(layout, -1, "close") == nullptr) {
+        gtk_header_bar_set_decoration_layout(GTK_HEADER_BAR(header), ":close");
+      }
+      g_free(layout);
     }
-    if (content.window == UiWindow::kUpdatePermission) {
-      // The question must be answered: no close button.
-      gtk_header_bar_set_show_title_buttons(GTK_HEADER_BAR(header), FALSE);
-    }
-  }
-  if (content.window == UiWindow::kUpdatePermission) {
-    gtk_window_set_deletable(GTK_WINDOW(window), FALSE);  // and no way to dismiss it
   }
   gtk_window_set_resizable(GTK_WINDOW(window), content.resizable);
   if (content.window == UiWindow::kUpdateAvailable && content.resizable) {
