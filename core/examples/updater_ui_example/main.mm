@@ -208,7 +208,7 @@ void PrintConfiguration(const std::string& feed, const std::string& key,
   icon_view.image = icon != nil ? icon : [NSImage imageNamed:NSImageNameApplicationIcon];
   [content addSubview:icon_view];
 
-  const CGFloat preview_width = MAX(134, NSWidth(preview.frame));
+  const CGFloat preview_width = NSWidth(preview.frame);
   preview.frame = NSMakeRect(width - 20 - preview_width, 106 - NSHeight(preview.frame) / 2,
                              preview_width, NSHeight(preview.frame));
   [content addSubview:preview];

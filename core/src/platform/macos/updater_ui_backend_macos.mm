@@ -62,7 +62,6 @@ constexpr CGFloat kGroupGap = 12;      // SUUpdateAlertGroupElementSpacing
 constexpr CGFloat kNotesMinHeight = 200;
 constexpr CGFloat kNotesRadius = 6;
 constexpr CGFloat kNotesBorder = 1;
-constexpr CGFloat kDefaultButtonMinWidth = 120;  // Install Update: width >= 120
 
 // SUStatusController.m.
 constexpr CGFloat kStatusWidth = 400;
@@ -70,7 +69,6 @@ constexpr CGFloat kStatusMinHeight = 107;
 constexpr CGFloat kStatusIconTop = 4;
 constexpr CGFloat kStatusButtonGap = 8;          // the button under the title block
 constexpr CGFloat kStatusTextGap = 25;           // the status text and the button
-constexpr CGFloat kStatusButtonMinWidth = 100;
 
 // SUUpdatePermissionPrompt.xib: a stack with no spacing; each row carries its own.
 constexpr CGFloat kPermissionWidth = 437;
@@ -82,8 +80,6 @@ constexpr CGFloat kPermissionDetailMinHeight = 34;
 constexpr CGFloat kPermissionCheckboxTop = 6;
 constexpr CGFloat kPermissionButtonsTop = 15;
 constexpr CGFloat kPermissionButtonGap = 14;
-constexpr CGFloat kPermissionDefaultMinWidth = 150;
-constexpr CGFloat kPermissionOtherMinWidth = 101;
 
 // The release notes, as SUTextViewReleaseNotesView draws Markdown in an NSTextView.
 constexpr CGFloat kNotesInsetX = 4;
@@ -290,22 +286,6 @@ NSSize AlignmentSize(NSView* view) {
 void PlaceAligned(NSView* view, NSRect rect, NSAutoresizingMaskOptions mask) {
   view.frame = [view frameForAlignmentRect:rect];
   view.autoresizingMask = mask;
-}
-
-/// Sizes a control to its content, then widens it to `min_width` if it is narrower; both
-/// on the alignment rectangle.
-void FitControl(NSControl* control, CGFloat min_width) {
-  [control sizeToFit];
-  NSSize size = AlignmentSize(control);
-  if (size.width < min_width) {
-    size.width = min_width;
-    control.frame = [control frameForAlignmentRect:NSMakeRect(0, 0, size.width, size.height)];
-  }
-}
-
-void SetAlignedWidth(NSControl* control, CGFloat width) {
-  NSSize size = AlignmentSize(control);
-  control.frame = [control frameForAlignmentRect:NSMakeRect(0, 0, width, size.height)];
 }
 
 /// Gives the root its final size without letting autoresizing move the rows that were
@@ -853,27 +833,13 @@ CGFloat ButtonsHeight(NSArray<NSButton*>* buttons) {
 
 /// The UpdateAvailableWindow, SUUpdateAlert.xib's stack: the title row (icon and the
 /// two lines centred on it), 12, the notes box, 12, the check box row, 8, the buttons —
-/// Skip This Version on the left, the two others on the right, Remind Me Later as wide
-/// as Install Update and Install Update at least 120. With notes the window is 532 × 370
-/// and resizes, the box taking what the rows around it leave (never under 200); without
-/// them the window is as tall as its rows.
+/// Skip This Version on the left, the two others on the right. With notes the window
+/// is 532 × 370 and resizes, the box taking what the rows around it leave (never under
+/// 200). Without notes the window is as tall as its rows.
 NSView* MakeAvailableView(const UiContent& content, NSSize* size_out, NSSize* minimum) {
-  // Measure the action row first. With "Install and Relaunch" three equally wide
-  // glass buttons can exceed the usual minimum window width.
+  // Keep each button at its AppKit fitting size, even when another label is long.
   NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
-  if ([buttons count] >= 2) {
-    NSButton* secondary = [buttons objectAtIndex:[buttons count] - 2];
-    NSButton* primary = [buttons lastObject];
-    const CGFloat paired = MAX(kDefaultButtonMinWidth,
-                               MAX(AlignmentSize(secondary).width, AlignmentSize(primary).width));
-    SetAlignedWidth(secondary, paired);
-    SetAlignedWidth(primary, paired);
-    if ([buttons count] >= 3) {
-      NSButton* skip = [buttons firstObject];  // never narrower than Install Update
-      SetAlignedWidth(skip, MAX(AlignmentSize(skip).width, paired));
-    }
-  }
   CGFloat row_width = 2 * kMargin;
   for (NSButton* button in buttons) {
     row_width += AlignmentSize(button).width;
@@ -1029,9 +995,6 @@ NSView* MakeStatusView(const UiContent& content, NSSize* size_out) {
 
   NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
-  for (NSButton* button in buttons) {
-    FitControl(button, kStatusButtonMinWidth);
-  }
   const CGFloat buttons_top = block_bottom + kStatusButtonGap;
   const CGFloat buttons_left = PlaceButtons(buttons, root, width - kMargin, buttons_top, kButtonGap);
   const CGFloat buttons_height = ButtonsHeight(buttons);
@@ -1103,10 +1066,6 @@ NSView* MakePermissionView(const UiContent& content, NSSize* size_out) {
 
   NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
-  for (NSButton* button in buttons) {
-    FitControl(button, [button.keyEquivalent isEqualToString:@"\r"] ? kPermissionDefaultMinWidth
-                                                                       : kPermissionOtherMinWidth);
-  }
   y += kPermissionButtonsTop;
   PlaceButtons(buttons, root, width - kMargin, y, kPermissionButtonGap);
   y += ButtonsHeight(buttons) + kMargin;

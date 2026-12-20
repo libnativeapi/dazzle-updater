@@ -332,6 +332,7 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
   的数字在这里含义不变（`platform/macos/updater_ui_backend_macos.mm`）。原型 `prototype/` 里的 macOS
   自绘 token 不再约束 macOS 实现，只作设计参考。
   - macOS 26 起三个窗口的操作按钮统一使用 `NSControlSizeLarge`，更早的系统使用常规尺寸。
+    各操作按钮按自身文案和 AppKit 的原生内边距确定宽度，不额外设置最小宽度或强制等宽。
     用 macOS 26 或更新的 SDK 构建时，在 macOS 26 及以上系统中，操作按钮使用 AppKit 的
     Liquid Glass 样式（`NSBezelStyleGlass`）。默认操作突出显示并跟随主题色，其余操作保持中性。
     旧系统或旧 SDK 保留标准圆角按钮。勾选框和更新说明链接保持原有样式。
@@ -346,17 +347,17 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     一个竖向 stack（默认间距 8，标题行之后与说明框之后各 12）：标题行 64 高——图标 64 在
     左边 20 处，标题与说明组成的块以图标为中心垂直居中、从 92 起、右边距 20、两行相距 8；说明框左右
     各 20，吃掉其余高度且不低于 200；勾选框一行紧贴左边距 20；按钮行：跳过此版本靠左、另两个靠右、
-    底边距 20、相距 12，稍后提醒与安装按钮等宽、安装按钮不窄于 120、跳过按钮不窄于安装按钮。
+    底边距 20、右侧按钮相距 12。
     没有说明时不画说明框，窗口按各行的高度收紧。
   - **UpdateStatusWindow** = `Sparkle/SUStatusController.m`：`Titled | Closable`，内容 400 宽、
     107 高（最小 213 × 107）；图标在 (20, 4)；标题（粗体）与其下 8 pt 的进度条组成的块以图标为中心
-    垂直居中、左边线 92、右边距 20；按钮在该块下 8 pt、距底与距右各 20、宽度不小于 100。
+    垂直居中、左边线 92、右边距 20；按钮在该块下 8 pt、距底与距右各 20。
     状态文字与按钮**同一条基线**、从 92 起、与按钮至少相距 25。
   - **UpdatePermissionWindow** = `Sparkle/SUUpdatePermissionPrompt.xib`：仅 `Titled`，没有关闭按钮，
     无标题；内容 437 宽，一个间距为 0 的 stack：提问行——图标在 (23, 18)，问题距顶 20、13 pt 粗体，
     说明在其下 8 pt、11 pt、不低于 34 高，两者从 106 起到右边距 20；勾选框行——勾选框上方 6 pt、
-    从 106 起；回答行——按钮上方 15 pt、下方 20 pt，"自动检查"靠右边距 20、不窄于 150，"不检查"在
-    其左 14 pt、不窄于 101。dazzle updater 不收集匿名系统信息，Sparkle 那两行不画。
+    从 106 起；回答行——按钮上方 15 pt、下方 20 pt，"自动检查"靠右边距 20，"不检查"在其左 14 pt。
+    dazzle updater 不收集匿名系统信息，Sparkle 那两行不画。
   - **更新说明** = `Sparkle/SUTextViewReleaseNotesView.m`（Sparkle 用 `NSTextView` 显示 Markdown
     说明的那条路径；不用 WebView）：macOS 12 起由 Foundation 解析 Markdown
     （`-initWithMarkdownString:`），再按它留下的 presentation intent 排版——正文系统字体 13 pt，
