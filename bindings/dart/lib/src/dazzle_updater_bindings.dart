@@ -55,6 +55,18 @@ external void dazzle_updater_set_distribution(Pointer<Char> distribution);
 @Native<Pointer<Char> Function()>()
 external Pointer<Char> dazzle_updater_get_distribution();
 
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_resolved_distribution();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_resolve_distribution();
+
+@Native<Void Function(Pointer<Char>)>()
+external void dazzle_updater_set_test_flight_invite_code(Pointer<Char> code);
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_test_flight_invite_code();
+
 @Native<Void Function(Pointer<Char>)>()
 external void dazzle_updater_set_store_app_id(Pointer<Char> app_id);
 

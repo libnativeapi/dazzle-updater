@@ -23,6 +23,10 @@ extern "C" {
     pub fn dazzle_updater_get_channel() -> *mut c_char;
     pub fn dazzle_updater_set_distribution(distribution: *const c_char);
     pub fn dazzle_updater_get_distribution() -> *mut c_char;
+    pub fn dazzle_updater_get_resolved_distribution() -> *mut c_char;
+    pub fn dazzle_updater_resolve_distribution() -> *mut c_char;
+    pub fn dazzle_updater_set_test_flight_invite_code(code: *const c_char);
+    pub fn dazzle_updater_get_test_flight_invite_code() -> *mut c_char;
     pub fn dazzle_updater_set_store_app_id(app_id: *const c_char);
     pub fn dazzle_updater_get_store_app_id() -> *mut c_char;
     pub fn dazzle_updater_set_store_url(url: *const c_char);

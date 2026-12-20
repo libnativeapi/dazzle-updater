@@ -8,11 +8,11 @@
 #include "../src/updater_ui_state.h"
 #include "../src/updater_ui_strings.h"
 
+#include "../src/release_index_source.h"
+#include "../src/updater.h"
 #ifdef DAZZLE_STORE_ONLY
 #include "../src/foundation/http.h"
-#include "../src/release_index_source.h"
 #include "../src/store_target.h"
-#include "../src/updater.h"
 #include "../src/updater_ui.h"
 #include <cstdlib>
 #endif
@@ -1085,3 +1085,43 @@ DAZZLE_TEST(macos_store_build_checks_only_the_index_and_waits_for_confirmation) 
   }
 }
 #endif
+
+// The unbundled test host has no Apple distribution signature. Verification must
+// fail before a source can see even an invalid URL or a missing host target.
+DAZZLE_TEST(apple_auto_unknown_origin_is_silent_in_background_and_visible_on_request) {
+  using namespace dazzle_updater;
+  if (!SystemSupportsCheck()) {
+    return;
+  }
+  auto& updater = Updater::GetInstance();
+  updater.SetSource("");
+  ReleaseIndexSource::GetInstance().SetUrl("");
+  updater.SetCurrentVersion("1.0");
+  updater.SetDistribution("apple-auto");
+  updater.SetStoreAppId("6448123456");
+  updater.SetTestFlightInviteCode("AbCdEf12");
+  MemoryStore prefs;
+  RecordingBackend backend;
+  UiRunner runner(backend, internal::GetUpdaterPort(), prefs, internal::UiStringsFor({"en"}));
+  runner.SetAutomaticChecksEnabled(true);
+  runner.SetAutomaticDownloadsEnabled(true);
+  EXPECT_TRUE(runner.CheckForUpdatesInBackground());
+  runner.WaitForIdle();
+  EXPECT_EQ(backend.Draws(), 0);
+  EXPECT_EQ(updater.GetErrorCode(), std::string("unknown-distribution"));
+  EXPECT_TRUE(updater.GetResolvedDistribution().empty());
+
+  EXPECT_TRUE(runner.CheckForUpdates());
+  runner.WaitForIdle();
+  EXPECT_TRUE(backend.LastState() == UiState::kError);
+  EXPECT_EQ(backend.Last().heading, std::string("An error occurred while checking for updates."));
+  EXPECT_TRUE(backend.Last().detail.find("TestFlight") != std::string::npos);
+  EXPECT_FALSE(updater.IsUpdateAvailable());
+  EXPECT_FALSE(updater.DownloadUpdate());
+  EXPECT_FALSE(updater.InstallUpdate());
+  EXPECT_FALSE(updater.OpenUpdateStore());
+  updater.SetDistribution("");
+  updater.SetStoreAppId("");
+  updater.SetTestFlightInviteCode("");
+  updater.SetCurrentVersion("");
+}

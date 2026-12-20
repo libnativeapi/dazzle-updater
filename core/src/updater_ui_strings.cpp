@@ -58,6 +58,8 @@ const UiStrings kEnglish = {
     "No valid store page is configured for this update. Try again later, or contact the developer.",
     /* error_store_open */
     "Couldn’t open the store page. Check your system settings or internet connection and try again.",
+    /* error_unknown_distribution */
+    "Couldn’t verify whether this app came from the App Store or TestFlight. Try again later.",
     /* error_invalid_config */
     "The update channel or distribution configuration is invalid. Contact the developer.",
     /* error_other */ "An unknown error occurred. Try again later.",
@@ -116,6 +118,7 @@ const UiStrings kSimplifiedChinese = {
     /* error_installer */ "无法启动安装程序。请稍后再试。",
     /* error_invalid_store_target */ "未配置有效的应用商店页面地址。请稍后再试，或联系开发者。",
     /* error_store_open */ "无法打开应用商店页面。请检查系统设置或网络连接后再试。",
+    /* error_unknown_distribution */ "无法确认此应用是否来自 App Store 或 TestFlight。请稍后再试。",
     /* error_invalid_config */ "更新渠道或分发平台配置无效。请联系开发者。",
     /* error_other */ "发生了未知错误。请稍后再试。",
     /* skip */ "跳过此版本",

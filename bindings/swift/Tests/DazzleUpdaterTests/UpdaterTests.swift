@@ -10,6 +10,7 @@ final class UpdaterTests: XCTestCase {
         Updater.shared.channel = nil
         Updater.shared.distribution = nil
         Updater.shared.storeAppID = nil
+        Updater.shared.testFlightInviteCode = nil
         Updater.shared.storeURL = nil
         Updater.shared.currentVersion = "1.0.0"
         Updater.shared.publicKey = nil
@@ -26,6 +27,7 @@ final class UpdaterTests: XCTestCase {
         Updater.shared.channel = nil
         Updater.shared.distribution = nil
         Updater.shared.storeAppID = nil
+        Updater.shared.testFlightInviteCode = nil
         Updater.shared.storeURL = nil
         _ = Updater.shared.checkForUpdates()
         Updater.shared.currentVersion = nil
@@ -60,6 +62,22 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(updater.publicKey, "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=")
         updater.publicKey = nil
         XCTAssertNil(updater.publicKey)
+    }
+
+    func testAppleAutoCannotMistakeATestHostForTestFlight() {
+        let updater = Updater.shared
+        XCTAssertEqual(updater.resolvedDistribution, "standalone")
+        updater.distribution = "apple-auto"
+        updater.storeAppID = "6448123456"
+        updater.testFlightInviteCode = "AbCdEf12"
+        XCTAssertEqual(updater.testFlightInviteCode, "AbCdEf12")
+        XCTAssertNil(updater.resolveDistribution())
+        XCTAssertNil(updater.resolvedDistribution)
+        XCTAssertFalse(updater.checkForUpdates())
+        XCTAssertTrue(["unknown-distribution", "unsupported-platform"].contains(updater.errorCode ?? ""))
+        XCTAssertNil(updater.updateAction)
+        updater.distribution = "testflight"
+        XCTAssertEqual(updater.resolveDistribution(), "testflight")
     }
 
     func testActionErrorsAndInitialState() throws {

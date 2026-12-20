@@ -57,8 +57,11 @@ ABI entry points and rejects package, file transfer and installer helper symbols
 and strings. The loopback test drives both distributions through manual and
 background checks, recording UI actions and intercepting URL opens.
 
-Set `SetDistribution("appstore")` or `SetDistribution("testflight")` and configure
-the release index URL. An empty distribution, `standalone` or `msstore` fails
+Configure the release index URL and select `appstore`, `testflight` or
+[`apple-auto`](../bindings/swift/README.md#one-macos-build-for-both-apple-stores).
+For automatic resolution, set the numeric App Store ID with `SetStoreAppId()`
+and the TestFlight code with `SetTestFlightInviteCode()` before checking.
+Only the host target for the verified distribution is used. An empty distribution, `standalone` or `msstore` fails
 with `invalid-distribution` before the request. Missing index URLs fail with
 `invalid-index`. Store entries ignore package assets. The download and install
 ABI calls remain available and return false. Automatic download controls are

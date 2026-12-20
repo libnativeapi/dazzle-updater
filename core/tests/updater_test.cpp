@@ -1081,3 +1081,15 @@ DAZZLE_TEST(download_disk_space_precheck_and_expired_partial_cleanup) {
 
   ResetUpdater();
 }
+
+DAZZLE_TEST(automatic_store_request_rejects_pinned_channel_or_distribution_conflicts) {
+  EXPECT_TRUE(BuildReleaseIndexRequestUrl("https://example.com/?distribution=standalone",
+                                         "beta", "appstore", true).empty());
+  EXPECT_TRUE(BuildReleaseIndexRequestUrl("https://example.com/?channel=stable",
+                                         "dev", "testflight", true).empty());
+  EXPECT_TRUE(BuildReleaseIndexRequestUrl("https://example.com/?distribution=appstore&distribution=testflight",
+                                         "dev", "appstore", true).empty());
+  EXPECT_EQ(BuildReleaseIndexRequestUrl("https://example.com/?a=1&channel=beta#notes",
+                                       "beta", "appstore", true),
+            std::string("https://example.com/?a=1&channel=beta&distribution=appstore#notes"));
+}

@@ -143,6 +143,41 @@ download and rejection with the wrong key. HTTP tests use a local Python server
 and RFC 8032 test vectors; they never install an update or open windows. Tests
 requiring HTTP skip when the native core lacks an HTTP implementation.
 
+## One macOS build for both Apple stores
+
+Configure once before the first check. The UI performs verification on its worker.
+The host chooses the release channel independently of the store.
+
+```swift
+import DazzleUpdater
+
+ReleaseIndexSource.shared.url = "https://example.com/releases.json"
+let updater = Updater.shared
+updater.channel = "stable"
+updater.distribution = "apple-auto"
+updater.storeAppID = "6448123456"
+updater.testFlightInviteCode = "AbCdEf12"
+
+// After the host window appears
+_ = UpdaterUI.shared.checkForUpdatesInBackground()
+// In the Check for Updates button handler, call UpdaterUI.shared.checkForUpdates().
+```
+
+Read `updater.resolvedDistribution` without blocking. It is `nil` until verification
+succeeds, then `"appstore"` or `"testflight"` even if the app is up to date.
+For a changelog before the first check, use
+`let store = await Task.detached { Updater.shared.resolveDistribution() }.value`.
+Concurrent calls share verification. Success lasts for the process. Failure
+makes no index request, shows an error for manual checks and is silent for
+authorized background checks. The next attempt retries.
+
+Xcode and ordinary sandbox builds lack an Apple store distribution signature.
+Use explicit distributions for local previews. The
+[Swift integration test](Tests/AppleStore/main.swift) substitutes signing evidence
+only in the test executable. Run `make test` from the repository root on macOS.
+Automatic resolution works with the full library and with the store build below.
+TestFlight build comparison remains a separate setting.
+
 ## Sandboxed macOS store application
 
 From this directory build and check the library **before** embedding it in a
@@ -159,11 +194,14 @@ point in a macOS 13+ SwiftUI target. Use the [example entitlements](Examples/Sto
 for App Sandbox and outgoing connections. Supply these string values in the
 host target's Info.plist. Replace the sample identifiers and URL with your own.
 
-| Key | Mac App Store | TestFlight |
-| --- | --- | --- |
-| `StoreExampleDistribution` | `appstore` | `testflight` |
-| `StoreExampleAppID` | `6448123456` | `AbCdEf12` (public link code) |
-| `StoreExampleIndex` | `https://example.com/releases.json` | `https://example.com/releases.json` |
+| Key | Automatic (default) | Explicit App Store | Explicit TestFlight |
+| --- | --- | --- | --- |
+| `StoreExampleDistribution` | `apple-auto` | `appstore` | `testflight` |
+| `StoreExampleAppID` | `6448123456` | `6448123456` | `AbCdEf12` |
+| `StoreExampleTestFlightCode` | `AbCdEf12` | unused | unused |
+
+Set `StoreExampleIndex` to your release index URL. The optional
+`StoreExampleChannel` defaults to `stable`.
 
 The app asks for automatic check permission on first appearance. Its button
 also checks manually. Both flows use the host's store target. The app requires

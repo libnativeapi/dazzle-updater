@@ -55,6 +55,18 @@ internal static partial class NativeMethods
     [LibraryImport(Library)]
     internal static partial nint dazzle_updater_get_distribution();
 
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_resolved_distribution();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_resolve_distribution();
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void dazzle_updater_set_test_flight_invite_code(string? code);
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_test_flight_invite_code();
+
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void dazzle_updater_set_store_app_id(string? appId);
 

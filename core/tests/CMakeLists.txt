@@ -54,6 +54,14 @@ if(WIN32 AND DAZZLE_WITH_UPDATER_UI)
     DAZZLE_WIN_PREFS_HELPER_PATH="$<TARGET_FILE:updater_ui_preferences_windows_helper>")
 endif()
 
+# An independent Swift process per store, with only the signing evidence substituted
+# at link time. The standalone core checkout need not include the Swift workspace.
+set(APPLE_STORE_SWIFT_TEST "${CMAKE_CURRENT_SOURCE_DIR}/../../bindings/swift/Tests/AppleStore/test.sh")
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND NOT DAZZLE_BUILD_SHARED AND EXISTS "${APPLE_STORE_SWIFT_TEST}")
+  add_test(NAME dazzle_updater_apple_store_swift
+    COMMAND sh "${APPLE_STORE_SWIFT_TEST}" "$<TARGET_FILE:dazzle_updater>")
+endif()
+
 if(DAZZLE_STORE_ONLY)
   target_compile_definitions(dazzle_updater_tests PRIVATE DAZZLE_STORE_ONLY=1)
   add_test(NAME dazzle_updater_store_binary

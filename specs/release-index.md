@@ -104,6 +104,7 @@ release/asset 被跳过，不导致整个查询失败。
 
 ## 动态查询与本地化请求头
 
+- `apple-auto` 是宿主的识别模式，索引和请求中只使用已验证的 `appstore` 或 `testflight`。此模式下 URL 预设的 `channel` 或 `distribution` 若与本次查询冲突，返回 `invalid-index`，不发送请求。
 - `ReleaseIndexSource` 在请求索引地址时，若 URL 的查询串中尚未包含 `channel` 或 `distribution`，会自动补上当前查询的 `channel=<channel>&distribution=<distribution>`，使动态更新服务可以直接按参数返回对应版本，宿主无需手工拼接 URL；静态文件服务器会忽略查询参数。
 - 若宿主通过 `ReleaseIndexSource::SetAcceptLanguage()` 设置了应用语言（如 `zh-Hans`、`zh-Hant`、`en-US`），索引请求会发送对应的 `Accept-Language` 请求头覆盖平台默认值，客户端直接使用服务端返回的 `releaseNotes` 和 `releaseNotesUrl`，不在 URL 上附加 `locale` 参数。该请求头只用于索引请求，安装包下载不继承。
 

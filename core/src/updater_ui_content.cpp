@@ -92,6 +92,9 @@ std::string ErrorText(const UiStrings& strings, const std::string& code, const s
   if (code == "store-open") {
     return strings.error_store_open;
   }
+  if (code == "unknown-distribution") {
+    return strings.error_unknown_distribution;
+  }
   if (code == "invalid-channel" || code == "invalid-distribution") {
     return strings.error_invalid_config;
   }

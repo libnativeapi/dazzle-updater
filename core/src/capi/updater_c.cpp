@@ -110,6 +110,41 @@ char* dazzle_updater_get_distribution(void) {
   }
 }
 
+char* dazzle_updater_get_resolved_distribution(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetResolvedDistribution());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_resolved_distribution");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_resolve_distribution(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().ResolveDistribution());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_resolve_distribution");
+    return nullptr;
+  }
+}
+
+void dazzle_updater_set_test_flight_invite_code(const char* code) {
+  try {
+    dazzle_updater::Updater::GetInstance().SetTestFlightInviteCode(std::string(code ? code : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_set_test_flight_invite_code");
+  }
+}
+
+char* dazzle_updater_get_test_flight_invite_code(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetTestFlightInviteCode());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_test_flight_invite_code");
+    return nullptr;
+  }
+}
+
 void dazzle_updater_set_store_app_id(const char* app_id) {
   try {
     dazzle_updater::Updater::GetInstance().SetStoreAppId(std::string(app_id ? app_id : ""));

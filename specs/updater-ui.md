@@ -218,6 +218,7 @@ stateDiagram-v2
   `CheckForUpdatesInBackground()` 什么都不做。进程退出后不保留，这是 Updater"状态不持久化"的直接结果。
 - 复选框"以后自动下载并安装更新"对应 `SetAutomaticDownloadsEnabled()`，勾选即写入用户偏好，
   不需要等用户点按钮；`IsAutomaticDownloadsAllowed()` 为 false 或当前为商店分发更新（`GetUpdateAction() == "open-store"`）时不显示。
+- `apple-auto` 在检查工作线程上验证安装来源。识别失败时，手动检查显示检查错误，已授权的后台检查静默结束。下次检查重试。首次自动检查授权仍在验证之前进行。
 - 商店分发更新（`appstore`、`msstore`、`testflight`）：
   - 主按钮文案按分发平台显示：**前往 App Store 更新**（`Update in App Store`）、**前往 Microsoft Store 更新**（`Update in Microsoft Store`）或 **在 TestFlight 中查看**（`View in TestFlight`）。
   - 手动检查与后台检查均只显示 Available 窗口，不自动下载，也不自动打开商店；必须等待用户点击主按钮才调用 `Updater::OpenUpdateStore()`。
@@ -279,6 +280,7 @@ Error 状态的说明按 Updater 的 `GetErrorCode()`（见 [updater.md](updater
 | `installer` | 无法启动安装程序。请稍后再试。 |
 | `invalid-store-target` | 未配置有效的应用商店页面地址。请稍后再试，或联系开发者。 |
 | `store-open` | 无法打开应用商店页面。请检查系统设置或网络连接后再试。 |
+| `unknown-distribution` | 无法确认此应用是否来自 App Store 或 TestFlight。请稍后再试。 |
 | `invalid-channel` / `invalid-distribution` | 更新渠道或分发平台配置无效。请联系开发者。 |
 | 其它 | 发生了未知错误。请稍后再试。 |
 

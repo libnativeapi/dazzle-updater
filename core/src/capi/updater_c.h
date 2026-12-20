@@ -81,6 +81,33 @@ void dazzle_updater_set_distribution(const char* distribution);
 DAZZLE_EXPORT
 char* dazzle_updater_get_distribution(void);
 
+/// Read the concrete distribution without starting or waiting for verification.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_resolved_distribution(void);
+
+/// Resolve the distribution without fetching an index, e.g. for a changelog.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_resolve_distribution(void);
+
+/// Set the TestFlight public invitation code for apple-auto mode.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_updater_set_test_flight_invite_code(const char* code);
+
+/// Get the TestFlight invitation code configured for apple-auto mode.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_test_flight_invite_code(void);
+
 /// Set the store application identifier for store distributions.
 ///
 /// String parameters accept NULL as an empty string.

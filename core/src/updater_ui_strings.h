@@ -45,6 +45,7 @@ struct UiStrings {
   const char* error_installer;
   const char* error_invalid_store_target;
   const char* error_store_open;
+  const char* error_unknown_distribution;
   const char* error_invalid_config;
   const char* error_other;
 
