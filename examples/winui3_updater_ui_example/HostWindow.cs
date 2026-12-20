@@ -18,7 +18,7 @@ internal sealed class HostWindow : Window
         panel.Children.Add(new TextBlock { Text = Startup.HostApplicationName, FontSize = 20 });
         panel.Children.Add(new TextBlock
         {
-            Text = "UpdaterUI in core provides the update windows.",
+            Text = Preview.Hint,
             TextWrapping = TextWrapping.Wrap,
         });
 
@@ -34,9 +34,10 @@ internal sealed class HostWindow : Window
         check.Click += (_, _) =>
             Startup.Log($"check: UpdaterUI.CheckForUpdates() -> {Core.CheckForUpdates()}");
         buttons.Children.Add(check);
+        panel.Children.Add(Preview.CreateMenu());
         panel.Children.Add(buttons);
 
         Content = panel;
-        AppWindow.Resize(new SizeInt32(640, 300));
+        AppWindow.Resize(new SizeInt32(680, 440));
     }
 }

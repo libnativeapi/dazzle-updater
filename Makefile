@@ -1,4 +1,4 @@
-.PHONY: build examples demo demo-linux test-server test-server-test core-tests rust dart csharp go swift swiftui swiftui-demo swiftui-smoke flutter mygo mygo-smoke codegen check test clean
+.PHONY: build examples demo demo-linux preview test-server test-server-test core-tests rust dart csharp go swift swiftui swiftui-demo swiftui-smoke flutter mygo mygo-smoke codegen check test clean
 
 BUILD_DIR := core/build
 SCENARIO ?= update
@@ -27,6 +27,14 @@ demo: build
 # also needs a desktop session)
 demo-linux: build
 	cd core && DAZZLE_DEMO_SCENARIO=$(SCENARIO) ./examples/updater_ui_example/demo_linux.sh
+
+# Native demo with no feed, signer or network request.
+preview: build
+ifeq ($(shell uname -s),Darwin)
+	$(BUILD_DIR)/examples/updater_ui_example/updater_ui_example.app/Contents/MacOS/updater_ui_example
+else
+	$(BUILD_DIR)/examples/updater_ui_example/updater_ui_example
+endif
 
 # A shared scenario server for every example (Python 3.9+, no pip dependencies).
 test-server:

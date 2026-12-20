@@ -62,6 +62,24 @@ bool UiRunner::IsVisible() const {
   return visible_;
 }
 
+bool UiRunner::ShowPreview(const UiContent& content, PreviewStep step) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!step || !backend_.IsAvailable() || busy_ || !jobs_.empty() || (visible_ && !preview_)) {
+    if (visible_) {
+      backend_.BringToFront();
+    }
+    return false;
+  }
+  if (preview_) {
+    // Two variants of the same state may have different controls, not just progress.
+    backend_.Hide();
+  }
+  preview_ = std::move(step);
+  visible_ = true;
+  backend_.Draw(content);
+  return true;
+}
+
 void UiRunner::SetAppName(const std::string& name) {
   std::lock_guard<std::mutex> lock(mutex_);
   app_name_ = name;
@@ -359,6 +377,16 @@ void UiRunner::RunOpenStore(uint64_t round) {
 }
 
 void UiRunner::OnEventLocked(const UiEvent& event) {
+  if (preview_) {
+    const UiContent next = preview_(event);
+    if (next.window == UiWindow::kNone) {
+      preview_ = {};
+      HideLocked();
+    } else {
+      backend_.Draw(next);
+    }
+    return;
+  }
   // The check box reports its own change, whether or not the round went on.
   if (event.kind == UiEventKind::kCheckboxChanged) {
     if (state_ == UiState::kPermission) {

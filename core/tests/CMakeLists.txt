@@ -13,6 +13,7 @@ set(DAZZLE_TEST_SOURCES
   version_test.cpp
   release_index_parse_test.cpp
   updater_ui_test.cpp
+  ../examples/updater_ui_example/preview.cpp
   updater_ui_content_test.cpp
 )
 if(NOT DAZZLE_STORE_ONLY)

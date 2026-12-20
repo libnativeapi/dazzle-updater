@@ -1,5 +1,7 @@
 #include "test_support.h"
 
+#include "../examples/updater_ui_example/preview.h"
+
 #include "../src/foundation/system.h"
 #include "../src/foundation/updater_ui_preferences.h"
 #include "../src/updater_ui_color.h"
@@ -394,6 +396,93 @@ std::vector<std::string> ButtonLabels(const UiContent& content) {
 }
 
 }  // namespace
+
+DAZZLE_TEST(updater_ui_preview_is_interactive_without_updater_or_preference_side_effects) {
+  using namespace dazzle_updater::demo;
+  Fixture fixture;
+  auto& backend = fixture.backend;
+  auto& runner = *fixture.runner;
+  EXPECT_FALSE(ShowPreview(-1, runner));
+  int index = 0;
+  for (const auto& item : PreviewItems()) {
+    EXPECT_TRUE(ShowPreview(index, runner));
+    const auto frame = fixture.Settle();
+    EXPECT_EQ(frame.state, item.state);
+    EXPECT_TRUE(frame.closable);
+    EXPECT_TRUE(!frame.heading.empty());
+    EXPECT_TRUE(frame.notes_url.empty());
+    const int draws = backend.Draws();
+    EXPECT_TRUE(runner.CheckForUpdates());
+    EXPECT_TRUE(runner.CheckForUpdatesInBackground());
+    EXPECT_EQ(backend.Draws(), draws);
+    if (frame.checkbox.visible) {
+      backend.Send(UiEventKind::kCheckboxChanged, true);
+      EXPECT_TRUE(backend.Last().checkbox.checked);
+    }
+    if (item.state == UiState::kDownloading) {
+      EXPECT_EQ(frame.progress.determinate, std::string(item.variant) != "unknown-size");
+    }
+    if (item.state == UiState::kAvailable && !frame.checkbox.visible) {
+      EXPECT_TRUE(frame.buttons.back().label.find(item.title) != std::string::npos);
+    }
+    if (item.state == UiState::kChecking || item.state == UiState::kDownloading ||
+        item.state == UiState::kInstalling) {
+      backend.Send(UiEventKind::kCancel);
+    } else {
+      backend.Send(UiEventKind::kPrimary);
+    }
+    if (item.state == UiState::kPermission) {
+      EXPECT_EQ(backend.LastState(), UiState::kChecking);
+    } else if (item.state == UiState::kAvailable && frame.checkbox.visible) {
+      EXPECT_EQ(backend.LastState(), UiState::kDownloading);
+      EXPECT_EQ(backend.Last().progress.fraction, 0.42);
+    } else if (item.state == UiState::kReady || item.state == UiState::kDownloaded) {
+      EXPECT_EQ(backend.LastState(), UiState::kInstalling);
+      EXPECT_TRUE(backend.Last().closable);
+    } else {
+      EXPECT_FALSE(runner.IsVisible());
+    }
+    backend.Send(UiEventKind::kClose);
+    EXPECT_FALSE(runner.IsVisible());
+    ++index;
+  }
+  EXPECT_EQ(index, 30);
+  EXPECT_FALSE(ShowPreview(index, runner));
+  EXPECT_EQ(fixture.port.checks.load(), 0);
+  EXPECT_EQ(fixture.port.downloads.load(), 0);
+  EXPECT_EQ(fixture.port.installs.load(), 0);
+  EXPECT_EQ(fixture.port.open_stores.load(), 0);
+  EXPECT_EQ(fixture.port.cancels.load(), 0);
+  EXPECT_EQ(backend.Quits(), 0);
+  EXPECT_FALSE(fixture.Preferences().automatic_checks_answered);
+  EXPECT_FALSE(fixture.Preferences().automatic_downloads);
+  EXPECT_TRUE(fixture.Preferences().skipped_version.empty());
+}
+
+DAZZLE_TEST(updater_ui_preview_switches_variants_and_yields_to_real_rounds) {
+  using namespace dazzle_updater::demo;
+  Fixture fixture;
+  auto& runner = *fixture.runner;
+  auto& backend = fixture.backend;
+  EXPECT_TRUE(ShowPreview(0, runner));
+  EXPECT_TRUE(ShowPreview(1, runner));
+  EXPECT_EQ(backend.Hides(), 1);
+  backend.Send(UiEventKind::kCancel);
+  EXPECT_FALSE(runner.IsVisible());
+
+  fixture.store.Write(Answered());
+  fixture.port.GateChecks();
+  EXPECT_TRUE(runner.CheckForUpdatesInBackground());
+  EXPECT_TRUE(fixture.port.AwaitCheckStarted());
+  EXPECT_FALSE(ShowPreview(0, runner));
+  fixture.port.Release();
+  EXPECT_EQ(fixture.Settle().state, UiState::kAvailable);
+  EXPECT_FALSE(ShowPreview(0, runner));
+  backend.Send(UiEventKind::kSecondary);
+  EXPECT_TRUE(ShowPreview(0, runner));
+  backend.Send(UiEventKind::kClose);
+  EXPECT_TRUE(fixture.Preferences().automatic_checks);
+}
 
 // --- a check the user asked for -----------------------------------------------------
 

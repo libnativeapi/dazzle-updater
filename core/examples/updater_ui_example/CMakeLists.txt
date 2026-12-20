@@ -45,3 +45,5 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
   target_link_libraries(updater_ui_example PRIVATE dazzle_updater)
 endif()
+
+target_sources(updater_ui_example PRIVATE preview.cpp)

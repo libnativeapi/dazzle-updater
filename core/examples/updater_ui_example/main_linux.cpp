@@ -23,9 +23,13 @@
 
 #include <dazzle_updater.h>
 
+#include "preview.h"
+
 #include <cstdio>
 #include <string>
 #include <vector>
+
+namespace demo = dazzle_updater::demo;
 
 namespace {
 
@@ -139,6 +143,44 @@ void OnResetDemo(GtkButton* button, gpointer user_data) {
   }
 }
 
+void OnPreview(GSimpleAction*, GVariant* parameter, gpointer button) {
+  if (!demo::ShowPreview(g_variant_get_int32(parameter))) {
+    gtk_widget_error_bell(GTK_WIDGET(button));
+  }
+}
+
+GtkWidget* PreviewMenu(GtkWidget* window) {
+  GtkWidget* button = gtk_menu_button_new();
+  gtk_menu_button_set_label(GTK_MENU_BUTTON(button), demo::PreviewTitle());
+  GSimpleAction* action = g_simple_action_new("preview", G_VARIANT_TYPE_INT32);
+  g_signal_connect_object(action, "activate", G_CALLBACK(OnPreview), button, GConnectFlags(0));
+  g_action_map_add_action(G_ACTION_MAP(window), G_ACTION(action));
+  g_object_unref(action);
+
+  GMenu* menu = g_menu_new();
+  GMenu* target = menu;
+  std::string group;
+  int index = 0;
+  for (const auto& entry : demo::PreviewItems()) {
+    if (!*entry.group) {
+      group.clear();
+      target = menu;
+    } else if (group != entry.group) {
+      group = entry.group;
+      target = g_menu_new();
+      g_menu_append_submenu(menu, entry.group, G_MENU_MODEL(target));
+      g_object_unref(target);  // the parent menu owns the submenu
+    }
+    GMenuItem* item = g_menu_item_new(entry.title, nullptr);
+    g_menu_item_set_action_and_target(item, "win.preview", "i", index++);
+    g_menu_append_item(target, item);
+    g_object_unref(item);
+  }
+  gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), G_MENU_MODEL(menu));
+  g_object_unref(menu);
+  return button;
+}
+
 void BuildHostWindow(GtkApplication* application) {
   // Linux has no application metadata for UpdaterUI to read a name from — it would use
   // the executable's own name — so this application names itself, the way any desktop
@@ -159,11 +201,15 @@ void BuildHostWindow(GtkApplication* application) {
   GtkWidget* heading = gtk_label_new((name + " " + version).c_str());
   gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
   gtk_widget_add_css_class(heading, "title-3");
-  gtk_box_append(GTK_BOX(box), heading);
+  GtkWidget* header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+  gtk_widget_set_hexpand(heading, TRUE);
+  gtk_box_append(GTK_BOX(header), heading);
+  gtk_box_append(GTK_BOX(header), PreviewMenu(window));
+  gtk_box_append(GTK_BOX(box), header);
   g_heading = heading;
 
   GtkWidget* detail =
-      gtk_label_new("This window is the demo's own; what opens on top is UpdaterUI.");
+      gtk_label_new(demo::PreviewHint());
   gtk_label_set_xalign(GTK_LABEL(detail), 0.0f);
   gtk_label_set_wrap(GTK_LABEL(detail), TRUE);
   gtk_widget_add_css_class(detail, "dim-label");
@@ -200,9 +246,10 @@ void OnActivate(GtkApplication* application, gpointer user_data) {
   gtk_window_set_default_icon_name(kApplicationId);
   BuildHostWindow(application);
 
-  // The user started the application, so this is the check they asked for: the window
-  // opens at once and walks them through whatever the feed has.
-  dazzle_updater::UpdaterUI::GetInstance().CheckForUpdates();
+  // Without a feed, leave the host ready for offline previews.
+  if (!dazzle_updater::ReleaseIndexSource::GetInstance().GetUrl().empty()) {
+    dazzle_updater::UpdaterUI::GetInstance().CheckForUpdates();
+  }
 }
 
 }  // namespace
@@ -226,7 +273,9 @@ int main(int argc, char** argv) {
   PrintConfiguration(feed, key, version);
   g_reset_version = ConfigValue(config, "resetVersion");
 
-  if (feed.empty() || key.empty()) {
+  if (feed.empty() && key.empty()) {
+    std::puts("No feed configured. Select a window from UI Preview.");
+  } else if (feed.empty() || key.empty()) {
     std::fprintf(stderr,
                  "no release index or public key: pass them as arguments, or run "
                  "demo_linux.sh, which starts a local feed and runs this application\n");

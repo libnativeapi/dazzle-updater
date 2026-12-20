@@ -47,6 +47,12 @@ class UiRunner {
   bool CheckForUpdatesInBackground();
   bool IsVisible() const;
 
+  // The examples can borrow the idle window without replacing its event sink.
+  // The callback runs under mutex_, returns the next frame or kNone to close,
+  // and must never call back into the runner.
+  using PreviewStep = std::function<UiContent(const UiEvent&)>;
+  bool ShowPreview(const UiContent& content, PreviewStep step);
+
   void SetAppName(const std::string& name);
   std::string GetAppName() const;
 
@@ -124,6 +130,7 @@ class UiRunner {
 
   // The round on screen: `visible_` is whether one of our windows is up, `state_` which
   // state it draws, and `round_` a token that invalidates a flow the user has left.
+  PreviewStep preview_;
   bool visible_ = false;
   UiState state_ = UiState::kChecking;
   UiErrorStep error_step_ = UiErrorStep::kCheck;
@@ -151,6 +158,8 @@ class UiRunner {
   std::condition_variable job_cv_;
   std::condition_variable idle_cv_;
 };
+
+UiRunner& GetUiRunner();
 
 }  // namespace internal
 }  // namespace dazzle_updater

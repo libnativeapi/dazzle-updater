@@ -25,7 +25,8 @@
 
   <!-- Keep the native DLL distinct from the managed DazzleUpdater.dll on Windows. -->
   <PropertyGroup>
-    <DazzleUpdaterCMakeDir>$(MSBuildThisFileDirectory)obj/native</DazzleUpdaterCMakeDir>
+    <DazzleUpdaterCMakeSource Condition="'$(DazzleUpdaterCMakeSource)' == ''">$(MSBuildProjectDirectory)</DazzleUpdaterCMakeSource>
+    <DazzleUpdaterCMakeDir Condition="'$(DazzleUpdaterCMakeDir)' == ''">$(MSBuildThisFileDirectory)obj/native</DazzleUpdaterCMakeDir>
     <DazzleUpdaterLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">DazzleUpdater.Native.dll</DazzleUpdaterLibraryName>
     <DazzleUpdaterLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libDazzleUpdater.Native.dylib</DazzleUpdaterLibraryName>
     <DazzleUpdaterLibraryName Condition="'$(DazzleUpdaterLibraryName)' == ''">libDazzleUpdater.Native.so</DazzleUpdaterLibraryName>
@@ -42,7 +43,7 @@
   </ItemGroup>
 
   <Target Name="BuildDazzleUpdaterCore" BeforeTargets="BeforeBuild">
-    <Exec Command="cmake -S &quot;$(MSBuildProjectDirectory)&quot; -B &quot;$(DazzleUpdaterCMakeDir)&quot; -DCMAKE_BUILD_TYPE=Release" />
+    <Exec Command="cmake -S &quot;$(DazzleUpdaterCMakeSource)&quot; -B &quot;$(DazzleUpdaterCMakeDir)&quot; -DCMAKE_BUILD_TYPE=Release" />
     <Exec Command="cmake --build &quot;$(DazzleUpdaterCMakeDir)&quot; --target dazzle_updater --config Release" />
     <Error Condition="!Exists('$(DazzleUpdaterLibraryPath)')" Text="dazzle_updater: $(DazzleUpdaterLibraryPath) was not built." />
   </Target>

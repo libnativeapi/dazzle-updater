@@ -26,6 +26,11 @@ a local signed feed and exits without installing an update.
 opens native AppKit update windows with an installable update; `make swiftui-smoke`
 verifies replacement and relaunch after you click through those windows.
 
+For an offline tour of the native windows, run `make preview` on macOS or Linux,
+or launch [WinUI3UpdaterExample](winui3_updater_ui_example) on Windows. Select
+**UI Preview** (界面预览) in the host window. The three hosts share the same
+[preview menu](../core/examples/updater_ui_example/README.md#offline-preview).
+
 For repeatable manual cases, run `make test-server` and open the printed console URL.
 The [shared test server](../tools/test_server/README.md) provides 21 scenarios including
 no update, HTTP errors, slow downloads and cancellation, interrupted transfers, invalid

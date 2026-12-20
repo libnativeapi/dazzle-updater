@@ -27,6 +27,8 @@ internal::UiRunner& Runner() {
 
 }  // namespace
 
+internal::UiRunner& internal::GetUiRunner() { return Runner(); }
+
 UpdaterUI::UpdaterUI() = default;
 UpdaterUI::~UpdaterUI() = default;
 

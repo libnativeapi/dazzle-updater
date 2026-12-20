@@ -9,7 +9,9 @@ call.
 
 ```
 App.xaml / App.xaml.cs   the application: starts WinUI and calls UpdaterUI
-HostWindow.cs            the host window: the application's name and "Check for Updates…"
+HostWindow.cs            the host window and its check and preview actions
+Preview.cs               the offline preview menu
+preview_bridge.cpp       example-only bridge to the shared preview entries
 Core.cs                  every touch of the generated C# binding, in one place
 Startup.cs               the log, and what core answers through the C ABI at startup
 WinUI3UpdaterUiExample.csproj
@@ -36,6 +38,14 @@ check silently (which is what shows the permission question the first time),
 `DAZZLE_DEMO_THEME=dark` asks for the dark theme, and `DAZZLE_WINDOWS_UI_LOG=1` makes the
 Windows backend write what it did to `%TEMP%\dazzle-winui3-backend.log`. The app's own log is
 `%TEMP%\dazzle-winui3-example.log`.
+
+### Offline preview
+
+Choose **UI Preview** (界面预览) to open any of the
+[shared preview states](../../core/examples/updater_ui_example/README.md#offline-preview)
+in a real WinUI 3 window. Leave `DAZZLE_DEMO_CHECK` unset to start without a check.
+The example builds its own native DLL under `obj/native` with two private preview
+entry points. The regular C# package and its public API are unchanged.
 
 ### Against a local feed
 
@@ -105,5 +115,5 @@ pixels of bottom padding, including when the description wraps onto multiple lin
   window is blurry.
 - **No minimum size for the update window yet.** It resizes when it has notes, but the
   backend does not set the spec's 462 × 150 minimum.
-- **`core/tools/updater_ui_preview` has no Windows driver.** The states are reached with a real
-  feed instead (above).
+- **`core/tools/updater_ui_preview` has no Windows driver.** Use **UI Preview** for interactive
+  inspection or a signed feed for a real update.

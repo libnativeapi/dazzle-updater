@@ -22,9 +22,13 @@
 
 #include <dazzle_updater.h>
 
+#include "preview.h"
+
 #include <cstdio>
 #include <string>
 #include <vector>
+
+namespace demo = dazzle_updater::demo;
 
 namespace {
 
@@ -72,9 +76,10 @@ void PrintConfiguration(const std::string& feed, const std::string& key,
   [self buildWindow];
   [NSApp activateIgnoringOtherApps:YES];
 
-  // The user started the application, so this is the check they asked for: the window
-  // opens at once and walks them through whatever the feed has.
-  dazzle_updater::UpdaterUI::GetInstance().CheckForUpdates();
+  // Without a feed, leave the host ready for offline previews.
+  if (!dazzle_updater::ReleaseIndexSource::GetInstance().GetUrl().empty()) {
+    dazzle_updater::UpdaterUI::GetInstance().CheckForUpdates();
+  }
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender {
@@ -112,6 +117,33 @@ void PrintConfiguration(const std::string& feed, const std::string& key,
   dazzle_updater::UpdaterUI::GetInstance().CheckForUpdatesInBackground();
 }
 
+- (void)preview:(NSMenuItem*)sender {
+  if (!demo::ShowPreview(static_cast<int>(sender.tag))) {
+    NSBeep();
+  }
+}
+
+- (NSMenu*)previewMenu {
+  NSMenu* menu = [[NSMenu alloc] initWithTitle:@(demo::PreviewTitle())];
+  NSMenu* target = menu;
+  int index = 0;
+  for (const auto& entry : demo::PreviewItems()) {
+    NSString* group = @(entry.group);
+    if (!group.length) {
+      target = menu;
+    } else if (![target.title isEqualToString:group]) {
+      target = [[NSMenu alloc] initWithTitle:group];
+      [menu addItemWithTitle:group action:nil keyEquivalent:@""].submenu = target;
+    }
+    NSMenuItem* item = [target addItemWithTitle:@(entry.title)
+                                         action:@selector(preview:)
+                                  keyEquivalent:@""];
+    item.target = self;
+    item.tag = index++;
+  }
+  return menu;
+}
+
 - (void)buildMenu {
   NSMenu* menu_bar = [[NSMenu alloc] init];
   NSMenuItem* application_item = [[NSMenuItem alloc] init];
@@ -132,6 +164,8 @@ void PrintConfiguration(const std::string& feed, const std::string& key,
                                               [[NSProcessInfo processInfo] processName]];
   [application_menu addItemWithTitle:quit action:@selector(terminate:) keyEquivalent:@"q"];
   application_item.submenu = application_menu;
+  [menu_bar addItemWithTitle:@(demo::PreviewTitle()) action:nil keyEquivalent:@""].submenu =
+      [self previewMenu];
   [NSApp setMainMenu:menu_bar];
 }
 
@@ -142,7 +176,7 @@ void PrintConfiguration(const std::string& feed, const std::string& key,
   NSView* content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 520, 150)];
 
   NSImage* icon = [NSApp applicationIconImage];
-  NSImageView* icon_view = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 20, 64, 64)];
+  NSImageView* icon_view = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 52, 64, 64)];
   icon_view.image = icon != nil ? icon : [NSImage imageNamed:NSImageNameApplicationIcon];
   [content addSubview:icon_view];
 
@@ -151,16 +185,23 @@ void PrintConfiguration(const std::string& feed, const std::string& key,
                                                                    name.empty() ? "DazzleUpdater" : name.c_str(),
                                                                    version.c_str()]];
   title.font = [NSFont boldSystemFontOfSize:15];
-  title.frame = NSMakeRect(100, 66, 400, 20);
+  title.frame = NSMakeRect(100, 88, 269, 20);
   [content addSubview:title];
   _title = title;
 
   NSTextField* detail = [NSTextField
-      labelWithString:@"This window is the demo's own; what opens on top is UpdaterUI."];
+      labelWithString:@(demo::PreviewHint())];
   detail.textColor = [NSColor secondaryLabelColor];
   detail.font = [NSFont systemFontOfSize:11];
-  detail.frame = NSMakeRect(100, 44, 400, 18);
+  detail.frame = NSMakeRect(100, 60, 400, 18);
   [content addSubview:detail];
+
+  NSPopUpButton* preview =
+      [[NSPopUpButton alloc] initWithFrame:NSMakeRect(376, 85, 134, 28) pullsDown:YES];
+  NSMenu* menu = [self previewMenu];
+  [menu insertItemWithTitle:menu.title action:nil keyEquivalent:@"" atIndex:0];
+  preview.menu = menu;
+  [content addSubview:preview];
 
   NSButton* reset = [NSButton buttonWithTitle:@"Reset Demo"
                                        target:self
@@ -223,7 +264,9 @@ int main(int argc, char** argv) {
         arguments.size() > 2 ? arguments[2] : InfoString(@"CFBundleShortVersionString");
     PrintConfiguration(feed, key, version);
 
-    if (feed.empty() || key.empty()) {
+    if (feed.empty() && key.empty()) {
+      std::puts("No feed configured. Select a window from UI Preview.");
+    } else if (feed.empty() || key.empty()) {
       std::fprintf(stderr,
                    "no release index or public key: pass them as arguments, or run "
                    "demo.sh, which writes them into this bundle's Info.plist\n");

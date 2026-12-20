@@ -15,6 +15,28 @@ directory on Linux (`main_linux.cpp`).
 | `DazzleUpdaterDemo.icns` | the macOS icon: the brand mark on its dark tile, on Apple's icon grid |
 | `icons/` | the Linux icon on the GNOME grid, in hicolor layout (PNGs, scalable, symbolic), copied beside the binary by the demo |
 
+## Offline preview
+
+Run `make preview` at the repository root on macOS or Linux. On Windows, start
+[WinUI3UpdaterExample](../../../examples/winui3_updater_ui_example). Choose **UI Preview**
+(界面预览) in the host window, or use the macOS menu bar. No test server, feed or signing
+key is needed. The regular demo still checks its configured feed at launch. Close the real
+update window and let any background work finish before opening a preview.
+
+- Select the permission prompt, checking, an available update with or without notes,
+  either download progress style, a completed background download, ready to install,
+  installing, or up to date. Each state waits for input. Selecting another item replaces it.
+- **Store Updates** includes the permission prompt without automatic downloads and the
+  App Store, TestFlight and Microsoft Store buttons. **Errors** covers failures during
+  checks, downloads, installation and store launch.
+- Try **Install Update** to see a download held at 42%. **Install and Relaunch** shows
+  the installing state, which has a **Close Preview** button only in the demo. Store
+  buttons dismiss the preview. Checkboxes and skip choices never change preferences.
+
+The examples supply sample data to the native content builder. The preview never calls
+the updater, starts a network request, runs an installer or opens an external link.
+Close it before using the regular check buttons.
+
 ## Run it
 
 ```bash
