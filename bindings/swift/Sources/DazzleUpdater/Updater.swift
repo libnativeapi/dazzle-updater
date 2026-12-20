@@ -110,8 +110,10 @@ public final class Updater: Sendable {
     ///
     /// Set the distribution channel of the running build.
     ///
-    /// Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`, and
-    /// `"testflight"`. Independent of OS, architecture, and release channel. Store
+    /// Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`,
+    /// `"testflight"` and `"apple-auto"`. Automatic mode uses `storeAppID` for the
+    /// Mac App Store and `testFlightInviteCode` for TestFlight. It resolves the
+    /// running application's distribution before querying, keeping the release channel. Store
     /// distributions never download or install standalone packages; they direct the user to
     /// the store via `openUpdateStore()`.
     ///
@@ -119,6 +121,26 @@ public final class Updater: Sendable {
     public var distribution: String? {
         get { takeCString(dazzle_updater_get_distribution()) }
         set { (newValue ?? "").withCString { distributionPointer in dazzle_updater_set_distribution(distributionPointer) } }
+    }
+
+    /// Read the concrete distribution without starting or waiting for verification.
+    ///
+    /// Returns in apple-auto mode, "appstore" or "testflight" after successful resolution,
+    ///   otherwise "". Explicit distributions are returned directly.
+    ///
+    /// An empty string comes back as `nil`.
+    public var resolvedDistribution: String? {
+        takeCString(dazzle_updater_get_resolved_distribution())
+    }
+
+    /// Get the TestFlight invitation code configured for apple-auto mode.
+    ///
+    /// Set the TestFlight public invitation code for apple-auto mode.
+    ///
+    /// An empty string comes back as `nil`.
+    public var testFlightInviteCode: String? {
+        get { takeCString(dazzle_updater_get_test_flight_invite_code()) }
+        set { (newValue ?? "").withCString { codePointer in dazzle_updater_set_test_flight_invite_code(codePointer) } }
     }
 
     /// Get the configured store application identifier.
@@ -310,7 +332,8 @@ public final class Updater: Sendable {
     /// "no-update" (the action was called before the state it needs), "unknown-source"
     /// (`source` named a source that is not registered), "invalid-version" (the current
     /// version does not follow the version syntax), "invalid-channel",
-    /// "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
+    /// "invalid-distribution", "unknown-distribution" (installation could not be verified),
+    /// "network", "invalid-index", "unsupported-format", "signature",
     /// "package-missing", "target-mismatch", "disk-space", "cancelled", "permission",
     /// "app-location", "installer", "invalid-store-target" or "store-open". New codes may be
     /// added; existing codes keep their meaning.
@@ -320,6 +343,27 @@ public final class Updater: Sendable {
     /// An empty string comes back as `nil`.
     public var errorCode: String? {
         takeCString(dazzle_updater_get_error_code())
+    }
+
+    /// Resolve the distribution without fetching an index, e.g. for a changelog.
+    ///
+    /// Optional. `checkForUpdates()` does this automatically. May block, so call from a
+    /// worker thread. Concurrent resolutions share an attempt. Success is cached for
+    /// this process and failure can be retried. Does not modify the last check result.
+    ///
+    /// Returns the concrete distribution, or "" if unknown.
+    ///
+    /// Platform availability:
+    /// macOS: ✅ (apple-auto verifies the running application's distribution signature)
+    /// Windows: ⚠️ (explicit distributions only)
+    /// Linux: ⚠️ (explicit distributions only)
+    /// iOS: ⚠️ (explicit distributions only)
+    /// Android: ⚠️ (explicit distributions only)
+    /// OHOS: ⚠️ (explicit distributions only)
+    ///
+    /// An empty string comes back as `nil`.
+    public func resolveDistribution() -> String? {
+        takeCString(dazzle_updater_resolve_distribution())
     }
 
     /// Find the newest update offered to this machine.

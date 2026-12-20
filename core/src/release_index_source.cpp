@@ -37,7 +37,13 @@ class ReleaseIndexFinder final : public UpdateSource {
     }
     const std::string channel = NormalizeChannel(query.channel);
     const std::string distribution = NormalizeDistribution(query.distribution);
-    const std::string request_url = BuildReleaseIndexRequestUrl(base_url, channel, distribution);
+    const std::string request_url = BuildReleaseIndexRequestUrl(
+        base_url, channel, distribution, query.automatic_apple_store);
+    if (request_url.empty()) {
+      *error = "release index URL conflicts with the channel or verified Apple distribution";
+      *error_code = "invalid-index";
+      return false;
+    }
     HttpRequestOptions options;
     if (!accept_language.empty()) {
       options.headers.push_back({"Accept-Language", accept_language});

@@ -129,7 +129,10 @@ bool ParseStrictUrl(const std::string& raw, ParsedUrl* out) {
   return true;
 }
 
-bool QueryHasKey(const std::string& query, const std::string& key) {
+enum class QueryMatch { kMissing, kMatches, kConflicts };
+
+QueryMatch MatchQuery(const std::string& query, const std::string& key, const std::string& value) {
+  bool found = false;
   size_t pos = 0;
   while (pos < query.size()) {
     const size_t amp = query.find('&', pos);
@@ -138,14 +141,17 @@ bool QueryHasKey(const std::string& query, const std::string& key) {
     const size_t eq = pair.find('=');
     const std::string name = eq == std::string::npos ? pair : pair.substr(0, eq);
     if (name == key) {
-      return true;
+      if (eq == std::string::npos || pair.substr(eq + 1) != value) {
+        return QueryMatch::kConflicts;
+      }
+      found = true;
     }
     if (amp == std::string::npos) {
       break;
     }
     pos = amp + 1;
   }
-  return false;
+  return found ? QueryMatch::kMatches : QueryMatch::kMissing;
 }
 
 std::string ExtractQueryValueCaseInsensitive(const std::string& query, const std::string& key) {
@@ -382,7 +388,8 @@ bool IsStoreDistribution(const std::string& distribution) {
 }
 
 std::string BuildReleaseIndexRequestUrl(const std::string& base_url, const std::string& channel,
-                                        const std::string& distribution) {
+                                        const std::string& distribution,
+                                        bool automatic_apple_store) {
   if (base_url.empty()) {
     return base_url;
   }
@@ -394,11 +401,17 @@ std::string BuildReleaseIndexRequestUrl(const std::string& base_url, const std::
   const std::string existing_query =
       q == std::string::npos ? std::string() : before_hash.substr(q + 1);
 
+  const auto channel_match = MatchQuery(existing_query, "channel", channel);
+  const auto distribution_match = MatchQuery(existing_query, "distribution", distribution);
+  if (automatic_apple_store && (channel_match == QueryMatch::kConflicts ||
+                                distribution_match == QueryMatch::kConflicts)) {
+    return "";
+  }
   std::vector<std::string> to_add;
-  if (!channel.empty() && !QueryHasKey(existing_query, "channel")) {
+  if (!channel.empty() && channel_match == QueryMatch::kMissing) {
     to_add.push_back("channel=" + channel);
   }
-  if (!distribution.empty() && !QueryHasKey(existing_query, "distribution")) {
+  if (!distribution.empty() && distribution_match == QueryMatch::kMissing) {
     to_add.push_back("distribution=" + distribution);
   }
   if (to_add.empty()) {

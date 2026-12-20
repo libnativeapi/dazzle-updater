@@ -168,8 +168,10 @@ public sealed class Updater
     /// Set the distribution channel of the running build.
     /// </para>
     /// <para>
-    /// Supported distributions are <c>"standalone"</c> (default), <c>"appstore"</c>, <c>"msstore"</c>, and
-    /// <c>"testflight"</c>. Independent of OS, architecture, and release channel. Store
+    /// Supported distributions are <c>"standalone"</c> (default), <c>"appstore"</c>, <c>"msstore"</c>,
+    /// <c>"testflight"</c> and <c>"apple-auto"</c>. Automatic mode uses <c>StoreAppId</c> for the
+    /// Mac App Store and <c>TestFlightInviteCode</c> for TestFlight. It resolves the
+    /// running application's distribution before querying, keeping the release channel. Store
     /// distributions never download or install standalone packages; they direct the user to
     /// the store via <c>OpenUpdateStore()</c>.
     /// </para>
@@ -181,6 +183,40 @@ public sealed class Updater
     {
         get => CString.Take(NativeMethods.dazzle_updater_get_distribution());
         set => NativeMethods.dazzle_updater_set_distribution(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
+    /// Read the concrete distribution without starting or waiting for verification.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns in apple-auto mode, "appstore" or "testflight" after successful resolution,
+    ///   otherwise "". Explicit distributions are returned directly.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? ResolvedDistribution
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_resolved_distribution());
+    }
+
+    /// <summary>
+    /// Get the TestFlight invitation code configured for apple-auto mode.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Set the TestFlight public invitation code for apple-auto mode.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? TestFlightInviteCode
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_test_flight_invite_code());
+        set => NativeMethods.dazzle_updater_set_test_flight_invite_code(CString.TruncateAtNul(value));
     }
 
     /// <summary>
@@ -492,7 +528,8 @@ public sealed class Updater
     /// "no-update" (the action was called before the state it needs), "unknown-source"
     /// (<c>Source</c> named a source that is not registered), "invalid-version" (the current
     /// version does not follow the version syntax), "invalid-channel",
-    /// "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
+    /// "invalid-distribution", "unknown-distribution" (installation could not be verified),
+    /// "network", "invalid-index", "unsupported-format", "signature",
     /// "package-missing", "target-mismatch", "disk-space", "cancelled", "permission",
     /// "app-location", "installer", "invalid-store-target" or "store-open". New codes may be
     /// added; existing codes keep their meaning.
@@ -508,6 +545,29 @@ public sealed class Updater
     {
         get => CString.Take(NativeMethods.dazzle_updater_get_error_code());
     }
+
+    /// <summary>
+    /// Resolve the distribution without fetching an index, e.g. for a changelog.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Optional. <c>CheckForUpdates()</c> does this automatically. May block, so call from a
+    /// worker thread. Concurrent resolutions share an attempt. Success is cached for
+    /// this process and failure can be retried. Does not modify the last check result.
+    /// </para>
+    /// <para>
+    /// Platform availability:
+    /// macOS: ✅ (apple-auto verifies the running application's distribution signature)
+    /// Windows: ⚠️ (explicit distributions only)
+    /// Linux: ⚠️ (explicit distributions only)
+    /// iOS: ⚠️ (explicit distributions only)
+    /// Android: ⚠️ (explicit distributions only)
+    /// OHOS: ⚠️ (explicit distributions only)
+    /// </para>
+    /// </remarks>
+    /// <returns>The concrete distribution, or "" if unknown. An empty string comes back as <c>null</c>.</returns>
+    public string? ResolveDistribution() =>
+        CString.Take(NativeMethods.dazzle_updater_resolve_distribution());
 
     /// <summary>
     /// Find the newest update offered to this machine.

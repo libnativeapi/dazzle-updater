@@ -1,6 +1,7 @@
 #include "updater.h"
 
 #include "ed25519.h"
+#include "foundation/apple_store.h"
 #include "foundation/http.h"
 #include "foundation/system.h"
 #include "store_target.h"
@@ -16,6 +17,7 @@
 namespace dazzle_updater {
 namespace {
 
+constexpr const char* kAppleAuto = "apple-auto";
 constexpr const char* kBusy = "another operation is in progress";
 constexpr const char* kUnsupported = "not supported on this platform";
 constexpr const char* kDefaultSource = "release-index";
@@ -102,6 +104,7 @@ void Updater::ClearResultLocked() {
   update_signature_.clear();
   update_format_.clear();
   update_installer_arguments_.clear();
+  update_apple_target_.clear();
   update_store_app_id_.clear();
   update_store_url_.clear();
   update_size_ = 0;
@@ -175,11 +178,40 @@ std::string Updater::GetChannel() const {
 void Updater::SetDistribution(const std::string& distribution) {
   std::lock_guard<std::mutex> lock(mutex_);
   distribution_ = distribution.empty() ? std::string() : ToLowerAscii(distribution);
+  if (distribution_ == kAppleAuto && !action_running_ && update_apple_target_.empty()) {
+    ClearResultLocked();  // A result from an explicit check has no verified store target.
+  }
 }
 
 std::string Updater::GetDistribution() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return NormalizeDistribution(distribution_);
+}
+
+std::string Updater::GetResolvedDistribution() const {
+  const auto mode = GetDistribution();
+  if (mode == kAppleAuto) {
+    return CachedAppleStore();
+  }
+  return IsValidDistribution(mode) ? mode : "";
+}
+
+std::string Updater::ResolveDistribution() const {
+  const auto mode = GetDistribution();
+  if (mode == kAppleAuto) {
+    return ResolveAppleStore();
+  }
+  return IsValidDistribution(mode) ? mode : "";
+}
+
+void Updater::SetTestFlightInviteCode(const std::string& code) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  test_flight_invite_code_ = code;
+}
+
+std::string Updater::GetTestFlightInviteCode() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return test_flight_invite_code_;
 }
 
 void Updater::SetStoreAppId(const std::string& app_id) {
@@ -205,6 +237,8 @@ std::string Updater::GetStoreUrl() const {
 bool Updater::CheckForUpdates() {
   UpdateSource* source = nullptr;
   UpdateQuery query;
+  std::string app_id;
+  std::string invite_code;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (action_running_) {
@@ -225,8 +259,11 @@ bool Updater::CheckForUpdates() {
       return false;
     }
     const std::string distribution = NormalizeDistribution(distribution_);
-    if (!IsValidDistribution(distribution) ||
-        (kStoreOnly && distribution != "appstore" && distribution != "testflight")) {
+    if (distribution == kAppleAuto) {
+      app_id = store_app_id_;
+      invite_code = test_flight_invite_code_;
+    } else if (!IsValidDistribution(distribution) ||
+               (kStoreOnly && distribution != "appstore" && distribution != "testflight")) {
       error_message_ = "the distribution \"" + distribution_ + "\" is not supported";
       error_code_ = "invalid-distribution";
       return false;
@@ -265,6 +302,27 @@ bool Updater::CheckForUpdates() {
   }
   ActionScope scope(mutex_, action_running_);
 
+  // Verification may block. Keep it outside the updater lock and ahead of every
+  // source, including sources that might otherwise default to standalone.
+  std::string apple_target;
+  if (query.distribution == kAppleAuto) {
+    query.distribution = ResolveAppleStore();
+    if (query.distribution.empty()) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      error_message_ = "could not verify the application's Apple store distribution";
+      error_code_ = "unknown-distribution";
+      return false;
+    }
+    apple_target = query.distribution == "appstore" ? app_id : invite_code;
+    if (!ResolveStoreTarget(query.distribution, query.platform, apple_target, "", "", "").valid) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      error_message_ = "missing or invalid host target for " + query.distribution;
+      error_code_ = "invalid-store-target";
+      return false;
+    }
+    query.automatic_apple_store = true;
+  }
+
   Release release;
   bool found = false;
   std::string error;
@@ -281,6 +339,11 @@ bool Updater::CheckForUpdates() {
   if (!queried) {
     error_message_ = error.empty() ? "the update query failed" : error;
     error_code_ = error_code.empty() ? "invalid-index" : error_code;
+    return false;
+  }
+  if (distribution_ == kAppleAuto && !query.automatic_apple_store) {
+    error_message_ = "the distribution changed during the update check";
+    error_code_ = "invalid-distribution";
     return false;
   }
   if (found) {
@@ -304,8 +367,11 @@ bool Updater::CheckForUpdates() {
     update_release_notes_url_ = release.release_notes_url;
     if (is_store) {
       // Store distributions never carry standalone package metadata or trigger self-update.
-      update_store_app_id_ = release.store_app_id;
-      update_store_url_ = release.store_url;
+      update_apple_target_ = apple_target;
+      if (apple_target.empty()) {
+        update_store_app_id_ = release.store_app_id;
+        update_store_url_ = release.store_url;
+      }
     } else {
       update_download_url_ = release.download_url;
       update_signature_ = release.signature;
@@ -367,9 +433,9 @@ std::string Updater::GetUpdateStoreUrl() const {
   if (!update_available_ || update_action_ != "open-store") {
     return "";
   }
-  const StoreTarget target = ResolveStoreTarget(update_distribution_, update_platform_,
-                                                store_app_id_, store_url_, update_store_app_id_,
-                                                update_store_url_);
+  const auto& id = update_apple_target_.empty() ? store_app_id_ : update_apple_target_;
+  const StoreTarget target = ResolveStoreTarget(update_distribution_, update_platform_, id,
+                                                store_url_, update_store_app_id_, update_store_url_);
   return target.valid ? target.display_url : std::string();
 }
 
@@ -427,7 +493,7 @@ bool Updater::DownloadUpdate() {
       error_code_ = "no-update";
       return false;
     }
-    if (update_action_ != "install") {
+    if (distribution_ == kAppleAuto || update_action_ != "install") {
       error_message_ = "store updates cannot be downloaded; use OpenUpdateStore()";
       error_code_ = "no-update";
       return false;
@@ -847,7 +913,7 @@ void Updater::CancelDownload() {
 
 bool Updater::IsUpdateDownloaded() const {
   std::lock_guard<std::mutex> lock(mutex_);
-  return update_downloaded_;
+  return distribution_ != kAppleAuto && update_downloaded_;
 }
 
 bool Updater::InstallUpdate() {
@@ -870,7 +936,7 @@ bool Updater::InstallUpdate() {
       error_code_ = "busy";
       return false;
     }
-    if (!update_downloaded_ || !staged_state_) {
+    if (distribution_ == kAppleAuto || !update_downloaded_ || !staged_state_) {
       error_message_ = "there is no downloaded update to install";
       error_code_ = "no-update";
       return false;
@@ -960,7 +1026,8 @@ bool Updater::OpenUpdateStore() {
       error_code_ = "busy";
       return false;
     }
-    if (!update_available_ || update_action_ != "open-store") {
+    if (!update_available_ || update_action_ != "open-store" ||
+        (distribution_ == kAppleAuto && update_apple_target_.empty())) {
       error_message_ = "there is no store update to open";
       error_code_ = "no-update";
       return false;
@@ -969,7 +1036,7 @@ bool Updater::OpenUpdateStore() {
     error_code_.clear();
     distribution = update_distribution_;
     platform = update_platform_.empty() ? SystemName() : update_platform_;
-    host_app_id = store_app_id_;
+    host_app_id = update_apple_target_.empty() ? store_app_id_ : update_apple_target_;
     host_url = store_url_;
     release_app_id = update_store_app_id_;
     release_url = update_store_url_;

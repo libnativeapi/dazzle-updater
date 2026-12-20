@@ -38,6 +38,7 @@ fn main() {
         os @ ("macos" | "ios") => {
             if os == "macos" {
                 println!("cargo:rustc-link-lib=framework=CoreServices");
+                println!("cargo:rustc-link-lib=framework=Security");
                 if ui {
                     println!("cargo:rustc-link-lib=framework=AppKit");
                 }

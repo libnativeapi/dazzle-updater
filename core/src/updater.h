@@ -145,13 +145,15 @@ class Updater {
   /**
    * @brief Set the distribution channel of the running build.
    *
-   * Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`, and
-   * `"testflight"`. Independent of OS, architecture, and release channel. Store
+   * Supported distributions are `"standalone"` (default), `"appstore"`, `"msstore"`,
+   * `"testflight"` and `"apple-auto"`. Automatic mode uses SetStoreAppId() for the
+   * Mac App Store and SetTestFlightInviteCode() for TestFlight. It resolves the
+   * running application's distribution before querying, keeping the release channel. Store
    * distributions never download or install standalone packages; they direct the user to
    * the store via OpenUpdateStore().
    *
    * @param distribution The distribution, e.g. `"standalone"`, `"appstore"`, `"msstore"`,
-   *   or `"testflight"`; `""` restores `"standalone"`. An unsupported value makes
+   *   `"testflight"` or `"apple-auto"`; `""` restores `"standalone"`. An unsupported value makes
    *   CheckForUpdates() fail with the `"invalid-distribution"` error code.
    */
   void SetDistribution(const std::string& distribution);
@@ -163,6 +165,43 @@ class Updater {
    *   been set.
    */
   std::string GetDistribution() const;
+
+  /**
+   * @brief Read the concrete distribution without starting or waiting for verification.
+   *
+   * @return In apple-auto mode, "appstore" or "testflight" after successful resolution,
+   *   otherwise "". Explicit distributions are returned directly.
+   */
+  std::string GetResolvedDistribution() const;
+
+  /**
+   * @brief Resolve the distribution without fetching an index, e.g. for a changelog.
+   *
+   * Optional. CheckForUpdates() does this automatically. May block, so call from a
+   * worker thread. Concurrent resolutions share an attempt. Success is cached for
+   * this process and failure can be retried. Does not modify the last check result.
+   *
+   * @return The concrete distribution, or "" if unknown.
+   *
+   * @note Platform availability:
+   * macOS: ✅ (apple-auto verifies the running application's distribution signature)
+   * Windows: ⚠️ (explicit distributions only)
+   * Linux: ⚠️ (explicit distributions only)
+   * iOS: ⚠️ (explicit distributions only)
+   * Android: ⚠️ (explicit distributions only)
+   * OHOS: ⚠️ (explicit distributions only)
+   */
+  std::string ResolveDistribution() const;
+
+  /**
+   * @brief Set the TestFlight public invitation code for apple-auto mode.
+   *
+   * @param code The code from the public join link, e.g. "AbCdEf12", or "" to clear.
+   */
+  void SetTestFlightInviteCode(const std::string& code);
+
+  /** @brief Get the TestFlight invitation code configured for apple-auto mode. */
+  std::string GetTestFlightInviteCode() const;
 
   /**
    * @brief Set the store application identifier for store distributions.
@@ -436,7 +475,8 @@ class Updater {
    * "no-update" (the action was called before the state it needs), "unknown-source"
    * (SetSource() named a source that is not registered), "invalid-version" (the current
    * version does not follow the version syntax), "invalid-channel",
-   * "invalid-distribution", "network", "invalid-index", "unsupported-format", "signature",
+   * "invalid-distribution", "unknown-distribution" (installation could not be verified),
+   * "network", "invalid-index", "unsupported-format", "signature",
    * "package-missing", "target-mismatch", "disk-space", "cancelled", "permission",
    * "app-location", "installer", "invalid-store-target" or "store-open". New codes may be
    * added; existing codes keep their meaning.
@@ -469,6 +509,7 @@ class Updater {
   std::string channel_;          // "" means "stable".
   std::string distribution_;     // "" means "standalone".
   std::string store_app_id_;
+  std::string test_flight_invite_code_;
   std::string store_url_;
 
   // The result of the last successful check, the download state, and the last error.
@@ -487,6 +528,7 @@ class Updater {
   std::string update_signature_;
   std::string update_format_;
   std::string update_installer_arguments_;
+  std::string update_apple_target_;  // Host ID or invitation captured for apple-auto.
   std::string update_store_app_id_;
   std::string update_store_url_;
   int64_t update_size_ = 0;

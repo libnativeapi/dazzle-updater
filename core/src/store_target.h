@@ -28,9 +28,11 @@ bool IsValidDistribution(const std::string& distribution);
 bool IsStoreDistribution(const std::string& distribution);
 
 /// Appends `channel` and `distribution` query parameters to `base_url` unless already
-/// present in its query string. Preserves existing query parameters and any `#fragment`.
+/// present in its query string. Automatic Apple mode rejects conflicting preconfigured
+/// values (empty result) so the endpoint cannot silently select the wrong storefront.
 std::string BuildReleaseIndexRequestUrl(const std::string& base_url, const std::string& channel,
-                                        const std::string& distribution);
+                                        const std::string& distribution,
+                                        bool automatic_apple_store = false);
 
 /// Resolved and validated store destination for one store update.
 struct StoreTarget {

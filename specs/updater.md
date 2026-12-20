@@ -124,9 +124,13 @@ std::string GetPublicKey() const;
 void SetChannel(const std::string& channel);
 std::string GetChannel() const;
 
-// 当前构建的分发平台："standalone"（默认）、"appstore"、"msstore"、"testflight"；"" 恢复 "standalone"。
+// 当前构建的分发平台："standalone"（默认）、"appstore"、"msstore"、"testflight" 或 "apple-auto"。
 void SetDistribution(const std::string& distribution);
 std::string GetDistribution() const;
+std::string GetResolvedDistribution() const;  // 非阻塞，尚未识别时为空
+std::string ResolveDistribution() const;     // 可选，阻塞识别，不请求索引
+void SetTestFlightInviteCode(const std::string& code);
+std::string GetTestFlightInviteCode() const;
 
 // 宿主配置的商店应用 ID（优先级高于 SetStoreUrl() 与索引字段）；"" 清除。
 void SetStoreAppId(const std::string& app_id);
@@ -137,8 +141,18 @@ void SetStoreUrl(const std::string& url);
 std::string GetStoreUrl() const;
 ```
 
-source 用字符串名选择，是因为 codegen 目前不支持枚举和对象参数；它是公共 API 里唯一的
-字符串式选择，等 codegen 支持枚举后可换成枚举。
+macOS 的 `apple-auto` 只用于宿主配置。检查在请求索引前通过 Security 框架验证当前进程
+的 Apple 分发签名，核对签名标识与主 bundle ID。要求 Apple 信任锚及唯一匹配的分发证书扩展，
+分别见 [TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)
+的 Mac App Store 条件和 [Apple WWDR CPS 第 4.11.16 节](https://images.apple.com/certificateauthority/pdf/Apple_WWDR_CPS_v1.24.pdf#page=37)
+的 TestFlight 标记。收据文件名、开发沙盒和 Xcode 模拟环境均不能作为来源证明。
+并发识别共享一次验证，仅成功结果在进程内缓存。宿主可在工作线程调用 `ResolveDistribution()`
+预先获取更新日志所需的分发平台，也可在检查后读取 `GetResolvedDistribution()`。
+
+识别成功后，渠道保持不变。App Store 只用 `SetStoreAppId()` 配置的商品 ID，TestFlight
+只用 `SetTestFlightInviteCode()` 配置的邀请码。检查前校验对应目标，缺失或无效时报
+`invalid-store-target`，不请求索引。提示窗口绑定本次检查的目标，忽略通用商店链接和索引目标。
+显式分发配置保持原有选择和跳转规则。
 
 Sparkle 的 EdDSA 签名同样是对安装包字节的 Ed25519 签名，所以同一把密钥以后在两种
 source 下都能用。
@@ -248,6 +262,7 @@ std::string GetErrorCode() const;
 | `unknown-source` | `SetSource()` 指定的名字没有注册 | 检查 |
 | `invalid-version` | 当前版本不符合版本号语法 | 检查 |
 | `invalid-channel` | `SetChannel()` 指定了不支持的渠道 | 检查 |
+| `unknown-distribution` | 自动识别无法验证 Apple 安装来源，不请求索引，可重试 | 检查 |
 | `invalid-distribution` | `SetDistribution()` 指定了不支持的分发平台 | 检查 |
 | `network` | 无法连接、超时、HTTP 错误 | 检查、下载 |
 | `invalid-index` | 数据源格式不正确或 `schema` 不受支持 | 检查 |
@@ -260,7 +275,7 @@ std::string GetErrorCode() const;
 | `permission` | 没有权限写入或替换应用 | 安装 |
 | `app-location` | 应用在只读、临时或被系统转移（App Translocation）的位置运行 | 安装 |
 | `installer` | 解压或启动安装器失败 | 安装 |
-| `invalid-store-target` | 商店目标缺失、格式非法或指向不可信域名/协议 | 打开商店 |
+| `invalid-store-target` | 商店目标缺失、格式非法或指向不可信域名/协议 | 自动识别后的检查、打开商店 |
 | `store-open` | 原生商店与官方 HTTPS 页面均无法打开 | 打开商店 |
 
 字符串而不是枚举，原因与 `SetSource()` 相同：codegen 目前不支持枚举。
@@ -329,6 +344,7 @@ struct UpdateQuery {
   std::string channel = "stable";           // "stable" | "beta" | "dev"
   std::string distribution = "standalone";  // "standalone" | "appstore" | "msstore" | "testflight"
   std::vector<std::string> supported_formats;  // 平台安装器支持的格式，如 {"zip"} 或 {"exe", "msi"}
+  bool automatic_apple_store = false;
   bool compare_testflight_builds = false;
 };
 
@@ -373,7 +389,7 @@ source 需要的 HTTP 能力由内部的 `src/foundation/http.h` 提供（平台
 ❌ 的平台（以及缺少 `libcurl` 时的 Linux 检查/下载）返回 `false`，`GetErrorCode()` 为 `"unsupported-platform"`，`GetErrorMessage()` 为 `"not supported on this platform"`。
 
 macOS 可用 `-DDAZZLE_STORE_ONLY=ON` 构建[商店版](../core/README.md#macos-store-builds)。
-只允许 `appstore` 和 `testflight`，未设置分发平台或配置为其他值时，发起请求前返回
+只允许 `appstore`、`testflight` 和解析到这两者的 `apple-auto`，未设置分发平台或配置为其他值时，发起请求前返回
 `invalid-distribution`。索引和商店跳转仍可用，自动下载始终禁用，下载与安装入口保留 ABI 并返回
 `false`。产物移除安装包文件传输、缓存、验签、替换及重启辅助进程。默认关闭此开关。
 

@@ -37,6 +37,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # are added below, and only when the platform directory has no file for that seam.
 file(GLOB COMMON_SOURCES "*.cpp" "foundation/*.cpp")
 list(REMOVE_ITEM COMMON_SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/foundation/apple_store_default.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/foundation/http_default.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/foundation/system_default.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/foundation/updater_ui_backend_default.cpp"
@@ -267,6 +268,9 @@ endif()
 # behavior it really implements: Android, iOS and OHOS carry none today, and Windows and
 # Linux keep only what they already support.
 set(SEAM_FALLBACK_SOURCES "")
+if(NOT "${PLATFORM_SOURCES}" MATCHES "apple_store_")
+    list(APPEND SEAM_FALLBACK_SOURCES "foundation/apple_store_default.cpp")
+endif()
 if(NOT "${PLATFORM_SOURCES}" MATCHES "http_")
     list(APPEND SEAM_FALLBACK_SOURCES "foundation/http_default.cpp")
 endif()
@@ -345,7 +349,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(dazzle_updater PUBLIC PkgConfig::GTK4)
     endif()
 elseif(APPLE)
-    target_link_libraries(dazzle_updater PUBLIC "-framework Foundation" "-framework CoreServices")
+    target_link_libraries(dazzle_updater PUBLIC "-framework Foundation" "-framework CoreServices"
+        "-framework Security")
     # The Objective-C++ files are the platform ones, and the `.mm` extension is already
     # what makes CMake compile them as OBJCXX (enable_language above). The vendored C
     # files are therefore left as C: md4c does not compile as Objective-C++.
