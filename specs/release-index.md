@@ -134,16 +134,6 @@ release/asset 被跳过，不导致整个查询失败。
 不符合此语法的 `version`（包括当前版本）视为无效：无效的 release 被跳过；当前版本无效时
 查询失败。
 
-## 签名
-
-- 算法 Ed25519，对安装包文件的全部字节签名，签名与公钥均为 Base64。
-- 公钥由应用通过 `Updater::SetPublicKey()` 内置，不出现在 release index 里。
-- release index 本身不签名：篡改 release index 最多指向另一个同样需要有效签名的安装包，且版本必须高于当前版本，
-  不能回退。release index 的签名留待以后（届时通过新增可选字段加入）。
-- 签名工具：dazzle updater 以后提供 `dazzle_updater sign` 命令；在此之前，任何能输出 Ed25519 原始签名的工具都可用
-  （Sparkle 的 `generate_keys` / `sign_update` 产出的密钥与签名同样有效）。
-
-
 ### TestFlight 构建号
 
 宿主调用 `SetTestFlightBuildComparisonEnabled(true)` 且分发为 `testflight` 时，
@@ -154,3 +144,12 @@ release/asset 被跳过，不导致整个查询失败。
 任一侧缺少构建号、含非数字段、空段或溢出时，不提示同版本更新。
 营销版本更高时仍可入选，同一新版本优先选有可比构建号的最高构建。
 完整 `version` 用于跳过版本。自定义 `displayVersion` 未含 `+` 时会补上数字构建后缀。
+
+## 签名
+
+- 算法 Ed25519，对安装包文件的全部字节签名，签名与公钥均为 Base64。
+- 公钥由应用通过 `Updater::SetPublicKey()` 内置，不出现在 release index 里。
+- release index 本身不签名：篡改 release index 最多指向另一个同样需要有效签名的安装包，且版本必须高于当前版本，
+  不能回退。release index 的签名留待以后（届时通过新增可选字段加入）。
+- 签名工具：dazzle updater 以后提供 `dazzle_updater sign` 命令；在此之前，任何能输出 Ed25519 原始签名的工具都可用
+  （Sparkle 的 `generate_keys` / `sign_update` 产出的密钥与签名同样有效）。

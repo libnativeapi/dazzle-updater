@@ -96,6 +96,8 @@ struct HttpTransferState {
     return;
   }
 
+  state->total = state->expected_body_length;
+#ifndef DAZZLE_STORE_ONLY
   if (!state->destination_path.empty()) {
     if (state->status == 206) {
       int64_t cr_start = 0;
@@ -139,11 +141,9 @@ struct HttpTransferState {
       state->file_opened = true;
       state->resumed = false;
       state->base_offset = 0;
-      state->total = state->expected_body_length;
     }
-  } else {
-    state->total = state->expected_body_length;
   }
+#endif
 
   if (!dazzle_updater::ReportProgress(state->progress, state->base_offset, state->total)) {
     state->cancelled = true;
@@ -157,6 +157,7 @@ struct HttpTransferState {
           dataTask:(NSURLSessionDataTask*)task
     didReceiveData:(NSData*)data {
   const int64_t length = (int64_t)[data length];
+#ifndef DAZZLE_STORE_ONLY
   if (state->file >= 0) {
     const char* bytes = (const char*)[data bytes];
     int64_t written = 0;
@@ -170,7 +171,9 @@ struct HttpTransferState {
       }
       written += count;
     }
-  } else if (state->body) {
+  }
+#endif
+  if (state->body) {
     [state->body appendData:data];
   }
   state->transferred += length;
@@ -208,6 +211,13 @@ class MacosHttpImpl final : public HttpClient::Impl {
   HttpResult Get(const std::string& url, const std::string& destination_path,
                  const HttpProgress& progress, const HttpRequestOptions& options) override {
     HttpResult result;
+#ifdef DAZZLE_STORE_ONLY
+    if (!destination_path.empty()) {
+      result.error = "file transfers are disabled in store builds";
+      result.error_code = "unsupported-platform";
+      return result;
+    }
+#endif
     @autoreleasepool {
       HttpTransferState state;
       state.progress = &progress;
@@ -248,10 +258,12 @@ class MacosHttpImpl final : public HttpClient::Impl {
       [state.condition unlock];
       [session finishTasksAndInvalidate];
 
+#ifndef DAZZLE_STORE_ONLY
       if (state.file >= 0) {
         close(state.file);
         state.file = -1;
       }
+#endif
 
       const bool http_ok = state.status >= 200 && state.status < 300;
       const bool truncated = http_ok && !state.cancelled && !state.write_failed &&
@@ -275,12 +287,14 @@ class MacosHttpImpl final : public HttpClient::Impl {
       if (state.cancelled) {
         result.error = "the transfer was cancelled";
         result.error_code = "cancelled";
+#ifndef DAZZLE_STORE_ONLY
       } else if (state.disk_full) {
         result.error = "insufficient disk space while writing " + destination_path;
         result.error_code = "disk-space";
       } else if (state.write_failed) {
         result.error = "cannot write the download to " + destination_path;
         result.error_code = "permission";
+#endif
       } else if (!state.error.empty()) {
         result.error = state.error;
         result.error_code = state.error_code.empty() ? "network" : state.error_code;
@@ -295,12 +309,14 @@ class MacosHttpImpl final : public HttpClient::Impl {
       if (result.ok && destination_path.empty()) {
         result.body.assign((const char*)[state.body bytes], (size_t)[state.body length]);
       }
+#ifndef DAZZLE_STORE_ONLY
       if (!result.ok && !destination_path.empty() && state.file_opened) {
         if (!options.preserve_partial_on_error || state.cancelled) {
           unlink(destination_path.c_str());
           result.file_size = 0;
         }
       }
+#endif
     }
     return result;
   }

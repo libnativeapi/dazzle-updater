@@ -19,6 +19,11 @@ namespace {
 constexpr const char* kBusy = "another operation is in progress";
 constexpr const char* kUnsupported = "not supported on this platform";
 constexpr const char* kDefaultSource = "release-index";
+#ifdef DAZZLE_STORE_ONLY
+constexpr bool kStoreOnly = true;
+#else
+constexpr bool kStoreOnly = false;
+#endif
 
 /// Clears the "an action is running" flag when the action ends, however it ends.
 class ActionScope {
@@ -36,6 +41,7 @@ class ActionScope {
   bool& running_;
 };
 
+#ifndef DAZZLE_STORE_ONLY
 /// The last path component of a URL, reduced to characters that are safe in a file name,
 /// for use as the download's name in the cache directory.
 std::string FileNameFromUrl(const std::string& url) {
@@ -61,12 +67,15 @@ std::string FileNameFromUrl(const std::string& url) {
   }
   return safe;
 }
+#endif
 
 }  // namespace
 
 struct Updater::StagedState {
+#ifndef DAZZLE_STORE_ONLY
   StagedUpdateRecord record;
   std::unique_ptr<FileLock> asset_lock;
+#endif
 };
 
 Updater::Updater() = default;
@@ -216,7 +225,8 @@ bool Updater::CheckForUpdates() {
       return false;
     }
     const std::string distribution = NormalizeDistribution(distribution_);
-    if (!IsValidDistribution(distribution)) {
+    if (!IsValidDistribution(distribution) ||
+        (kStoreOnly && distribution != "appstore" && distribution != "testflight")) {
       error_message_ = "the distribution \"" + distribution_ + "\" is not supported";
       error_code_ = "invalid-distribution";
       return false;
@@ -274,7 +284,7 @@ bool Updater::CheckForUpdates() {
     return false;
   }
   if (found) {
-    const bool is_store = IsStoreDistribution(query.distribution);
+    const bool is_store = kStoreOnly || IsStoreDistribution(query.distribution);
     if (!is_store &&
         (release.download_url.empty() || release.signature.empty() || release.format.empty())) {
       error_message_ = "the standalone update is missing a signed installer";
@@ -363,6 +373,7 @@ std::string Updater::GetUpdateStoreUrl() const {
   return target.valid ? target.display_url : std::string();
 }
 
+#ifndef DAZZLE_STORE_ONLY
 namespace {
 
 bool IsRecoverableDownloadError(const HttpResult& response) {
@@ -390,8 +401,15 @@ int64_t RegularFileSize(const std::string& path) {
 }
 
 }  // namespace
+#endif
 
 bool Updater::DownloadUpdate() {
+#ifdef DAZZLE_STORE_ONLY
+  std::lock_guard<std::mutex> lock(mutex_);
+  error_message_ = action_running_ ? kBusy : "package downloads are disabled in store builds";
+  error_code_ = action_running_ ? "busy" : "no-update";
+  return false;
+#else
   std::string url;
   std::string signature;
   std::string public_key;
@@ -809,6 +827,7 @@ bool Updater::DownloadUpdate() {
   downloaded_bytes_ = actual_size;
   download_progress_ = 1.0;
   return true;
+#endif
 }
 
 double Updater::GetDownloadProgress() const {
@@ -832,6 +851,12 @@ bool Updater::IsUpdateDownloaded() const {
 }
 
 bool Updater::InstallUpdate() {
+#ifdef DAZZLE_STORE_ONLY
+  std::lock_guard<std::mutex> lock(mutex_);
+  error_message_ = action_running_ ? kBusy : "installation is disabled in store builds";
+  error_code_ = action_running_ ? "busy" : "no-update";
+  return false;
+#else
   StagedUpdateRecord staged_record;
   std::string current_public_key;
   std::string current_signature;
@@ -918,6 +943,7 @@ bool Updater::InstallUpdate() {
     return false;
   }
   return true;
+#endif
 }
 
 bool Updater::OpenUpdateStore() {

@@ -36,8 +36,33 @@ Options:
 
 | Option | Default | Effect |
 | --- | --- | --- |
+| `DAZZLE_STORE_ONLY` | `OFF` | macOS only. Keep index checks and App Store / TestFlight prompts, exclude package downloads and installation. See [store builds](#macos-store-builds). |
 | `DAZZLE_BUILD_SHARED` | `OFF` | Build a shared library instead of a static one |
 | `DAZZLE_WITH_UPDATER_UI` | `ON` | Build `UpdaterUI`'s platform windows and preference stores. `OFF` excludes `platform/<os>/updater_ui_*`, the Markdown renderer (`md4c`), and system UI frameworks (`AppKit`, WinUI 3/`windowsapp`/`user32`/`gdi32`, `GTK 4`). The cross-platform state machine, wording table, C ABI, and fallback seams stay compiled with identical symbols: `UpdaterUI::CheckForUpdates*()` returns `false` and preferences remain in memory only ([spec](../specs/updater-ui.md)) |
+
+## macOS store builds
+
+From the repository root, use a separate CMake output directory. Tests require
+Python 3 and the macOS command line tools.
+
+```sh
+cmake -S core -B core/build/store -DDAZZLE_STORE_ONLY=ON -DDAZZLE_BUILD_SHARED=ON
+cmake --build core/build/store --parallel
+ctest --test-dir core/build/store --output-on-failure
+sh core/tests/check_store_binary.sh core/build/store/src/libdazzle_updater.dylib
+```
+
+The checker also accepts a static archive. It checks the unstripped binary for
+ABI entry points and rejects package, file transfer and installer helper symbols
+and strings. The loopback test drives both distributions through manual and
+background checks, recording UI actions and intercepting URL opens.
+
+Set `SetDistribution("appstore")` or `SetDistribution("testflight")` and configure
+the release index URL. An empty distribution, `standalone` or `msstore` fails
+with `invalid-distribution` before the request. Missing index URLs fail with
+`invalid-index`. Store entries ignore package assets. The download and install
+ABI calls remain available and return false. Automatic download controls are
+disabled. See the [sandboxed Swift example](../bindings/swift/README.md#sandboxed-macos-store-application).
 
 ## Quick Start
 

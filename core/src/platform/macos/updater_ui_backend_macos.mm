@@ -1357,11 +1357,13 @@ class MacUiBackend final : public UiBackend {
   }
 
   void QuitApplication() override {
+#ifndef DAZZLE_STORE_ONLY
     dispatch_async(dispatch_get_main_queue(), ^{
       // The application's own way out, so it can save what it has to save before the
       // installer replaces it (spec: 退出应用).
       [NSApp terminate:nil];
     });
+#endif
   }
 
   void SetEventSink(std::function<void(const UiEvent&)> sink) override {

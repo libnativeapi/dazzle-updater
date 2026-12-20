@@ -328,8 +328,8 @@ struct UpdateQuery {
   std::string system_version;       // 如 "14.5"、"10.0.22631"
   std::string channel = "stable";           // "stable" | "beta" | "dev"
   std::string distribution = "standalone";  // "standalone" | "appstore" | "msstore" | "testflight"
-  bool compare_testflight_builds = false;
   std::vector<std::string> supported_formats;  // 平台安装器支持的格式，如 {"zip"} 或 {"exe", "msi"}
+  bool compare_testflight_builds = false;
 };
 
 class UpdateSource {
@@ -371,6 +371,11 @@ source 需要的 HTTP 能力由内部的 `src/foundation/http.h` 提供（平台
 | OHOS | ❌ | ❌ | ❌ | ❌ | 暂无 `platform/ohos/` 实现，编译跨平台默认实现（`foundation/*_default.cpp`） | 尚未实现，未在 OHOS 验证 |
 
 ❌ 的平台（以及缺少 `libcurl` 时的 Linux 检查/下载）返回 `false`，`GetErrorCode()` 为 `"unsupported-platform"`，`GetErrorMessage()` 为 `"not supported on this platform"`。
+
+macOS 可用 `-DDAZZLE_STORE_ONLY=ON` 构建[商店版](../core/README.md#macos-store-builds)。
+只允许 `appstore` 和 `testflight`，未设置分发平台或配置为其他值时，发起请求前返回
+`invalid-distribution`。索引和商店跳转仍可用，自动下载始终禁用，下载与安装入口保留 ABI 并返回
+`false`。产物移除安装包文件传输、缓存、验签、替换及重启辅助进程。默认关闭此开关。
 
 Linux 的安装是"替换应用自己的目录再重启"：Linux 桌面应用就是一个目录（可执行文件加它旁边
 的东西），安装包是那个目录的新版本（`format` 为 `zip`，内含恰好一个顶层目录）。解压发生在下载

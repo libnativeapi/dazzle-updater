@@ -11,16 +11,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(DAZZLE_TEST_SOURCES
   test_support.cpp
   version_test.cpp
-  ed25519_test.cpp
   release_index_parse_test.cpp
-  updater_test.cpp
   updater_ui_test.cpp
   updater_ui_content_test.cpp
 )
+if(NOT DAZZLE_STORE_ONLY)
+  list(APPEND DAZZLE_TEST_SOURCES ed25519_test.cpp updater_test.cpp)
+endif()
 if(DAZZLE_WITH_UPDATER_UI)
   list(APPEND DAZZLE_TEST_SOURCES markdown_test.cpp)
 endif()
-if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+if(NOT DAZZLE_STORE_ONLY AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
   list(APPEND DAZZLE_TEST_SOURCES update_cache_multiprocess_test.cpp)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND DAZZLE_WITH_UPDATER_UI)
@@ -35,7 +36,7 @@ add_executable(dazzle_updater_tests ${DAZZLE_TEST_SOURCES})
 
 target_link_libraries(dazzle_updater_tests PRIVATE dazzle_updater)
 
-if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+if(NOT DAZZLE_STORE_ONLY AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
   add_executable(update_cache_lock_helper update_cache_lock_helper.cpp)
   target_link_libraries(update_cache_lock_helper PRIVATE dazzle_updater)
   add_dependencies(dazzle_updater_tests update_cache_lock_helper)
@@ -51,6 +52,16 @@ if(WIN32 AND DAZZLE_WITH_UPDATER_UI)
   add_dependencies(dazzle_updater_tests updater_ui_preferences_windows_helper)
   target_compile_definitions(dazzle_updater_tests PRIVATE
     DAZZLE_WIN_PREFS_HELPER_PATH="$<TARGET_FILE:updater_ui_preferences_windows_helper>")
+endif()
+
+if(DAZZLE_STORE_ONLY)
+  target_compile_definitions(dazzle_updater_tests PRIVATE DAZZLE_STORE_ONLY=1)
+  add_test(NAME dazzle_updater_store_binary
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/check_store_binary.sh" "$<TARGET_FILE:dazzle_updater>")
+  add_test(NAME dazzle_updater_tests
+    COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/macos_store_server.py" "$<TARGET_FILE:dazzle_updater_tests>")
+  set_tests_properties(dazzle_updater_tests PROPERTIES TIMEOUT 60)
+  return() # No signer or install tests in this configuration.
 endif()
 
 add_test(NAME dazzle_updater_tests COMMAND dazzle_updater_tests)
