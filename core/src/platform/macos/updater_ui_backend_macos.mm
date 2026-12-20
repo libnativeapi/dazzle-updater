@@ -360,9 +360,9 @@ NSImageView* MakeAppIcon() {
   return view;
 }
 
-/// All three windows use AppKit's glass action buttons on macOS 26 and later.
-/// The permission prompt keeps its regular size. Only the default action is tinted.
-NSButton* MakePushButton(const UiButton& button, id target, bool large) {
+/// All three windows use large action buttons on macOS 26 and later.
+/// Only the default action is tinted.
+NSButton* MakePushButton(const UiButton& button, id target) {
   NSButton* view = [NSButton buttonWithTitle:ToNSString(button.label)
                                       target:target
                                       action:@selector(controlPressed:)];
@@ -373,9 +373,7 @@ NSButton* MakePushButton(const UiButton& button, id target, bool large) {
     view.bezelStyle = NSBezelStyleGlass;
     view.tintProminence = button.is_default ? NSTintProminencePrimary : NSTintProminenceNone;
 #endif
-    if (large) {
-      view.controlSize = NSControlSizeLarge;
-    }
+    view.controlSize = NSControlSizeLarge;
   }
   if (button.is_default) {
     view.keyEquivalent = @"\r";
@@ -812,10 +810,10 @@ CGFloat MeasureHeading(const UiContent& content, CGFloat width) {
   return PlaceHeading(nil, content, 0, 0, width, 0, nullptr, nullptr);
 }
 
-NSArray<NSButton*>* MakeButtons(const UiContent& content, bool large) {
+NSArray<NSButton*>* MakeButtons(const UiContent& content) {
   NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
   for (const UiButton& button : content.buttons) {
-    NSButton* view = MakePushButton(button, Delegate(), large);
+    NSButton* view = MakePushButton(button, Delegate());
     if (button.is_default) {
       g_default_button = view;
     }
@@ -870,7 +868,7 @@ CGFloat ButtonsHeight(NSArray<NSButton*>* buttons) {
 NSView* MakeAvailableView(const UiContent& content, NSSize* size_out, NSSize* minimum) {
   // Measure the action row first. With "Install and Relaunch" three equally wide
   // glass buttons can exceed the usual minimum window width.
-  NSArray<NSButton*>* buttons = MakeButtons(content, true);
+  NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
   if ([buttons count] >= 2) {
     NSButton* secondary = [buttons objectAtIndex:[buttons count] - 2];
@@ -1037,7 +1035,7 @@ NSView* MakeStatusView(const UiContent& content, NSSize* size_out) {
     block_bottom = block_top + block_height;
   }
 
-  NSArray<NSButton*>* buttons = MakeButtons(content, true);
+  NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
   for (NSButton* button in buttons) {
     FitControl(button, kStatusButtonMinWidth);
@@ -1111,7 +1109,7 @@ NSView* MakePermissionView(const UiContent& content, NSSize* size_out) {
     y += checkbox_height;
   }
 
-  NSArray<NSButton*>* buttons = MakeButtons(content, false);
+  NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
   for (NSButton* button in buttons) {
     FitControl(button, [button.keyEquivalent isEqualToString:@"\r"] ? kPermissionDefaultMinWidth
