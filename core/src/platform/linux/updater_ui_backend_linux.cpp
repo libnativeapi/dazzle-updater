@@ -1136,9 +1136,9 @@ void DrawOnMain(const UiContent& content) {
   // The class the module's own CSS is scoped to, so it never reaches the host's windows.
   gtk_widget_add_css_class(window, "dazzle_updater");
   gtk_window_set_title(GTK_WINDOW(window), content.window_title.c_str());
-  // Hyprland normally supplies only a border. Give the permission prompt a
-  // client-side title and close button there too, as on other desktops.
-  if (!OmarchyActive() || content.window == UiWindow::kUpdatePermission) {
+  // On Omarchy leave window decorations to Hyprland. Installing a GtkHeaderBar
+  // forces client-side decorations even when the compositor requests its own.
+  if (!OmarchyActive()) {
     GtkWidget* header = gtk_header_bar_new();
     gtk_window_set_titlebar(GTK_WINDOW(window), header);
     if (content.window == UiWindow::kUpdateAvailable) {

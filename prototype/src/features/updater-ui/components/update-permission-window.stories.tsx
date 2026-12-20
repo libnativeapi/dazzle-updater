@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The Software Update title bar has a close button. Closing the prompt has the same effect as choosing Don’t Check. The 437 pt content area follows the layout of Sparkle’s SUUpdatePermissionPrompt.xib.',
+          'The Software Update title bar has a close button. Omarchy uses the Hyprland border and close shortcut instead. Closing the prompt has the same effect as choosing Don’t Check. The 437 pt content area follows the layout of Sparkle’s SUUpdatePermissionPrompt.xib.',
       },
     },
   },

@@ -39,19 +39,7 @@
   min-width: 101px;
 }
 
-/* GTK supplies the permission prompt's header even on a tiling desktop. */
-:root[data-desktop='omarchy'] .window--permission .window__titlebar {
-  display: flex;
-  height: 46px;
-  border-bottom: 1px solid var(--separator);
-}
-
-:root[data-desktop='omarchy'] .window--permission .window__headerbar {
-  inset-inline-end: 0;
-  --headerbar-button-size: 46px;
-  --headerbar-button-bg: var(--omarchy-fill);
-}
-
-:root[data-desktop='omarchy'] .window--permission .window__content {
+/* Omarchy already gives the content its top inset in window.css. */
+:root[data-desktop='omarchy'] .update-permission-window {
   padding-top: 0;
 }

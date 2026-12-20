@@ -29,7 +29,6 @@ export function UpdatePermissionWindow({ appName, automaticDownloadsAllowed = tr
 
   return (
     <Window
-      className="window--permission"
       title={t.softwareUpdate}
       controls={{ close: { label: t.dontCheck, onClick: onDeny }, minimize: false, zoom: false }}
       width={437}

@@ -412,9 +412,9 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
   - UpdateAvailableWindow：默认 532 × 370，最小 462 × 150，可调整大小；更新说明区域最小高 200 pt、
     6 px 圆角与 1 px 描边（一条 GTK CSS）。
   - UpdateStatusWindow：宽 400，高按内容（图标 64 + 文字/进度条 + 按钮行 ≈ 150），固定大小。
-  - UpdatePermissionWindow：宽 437，高按内容。标题栏显示“软件更新”和关闭按钮。按钮位置跟随桌面布局，
-    桌面未配置关闭按钮时在右侧补上。
-  - 标题栏使用 GTK 的客户端装饰。状态窗口和询问窗口显示标题，Available 的标题只留给窗口列表。
+  - UpdatePermissionWindow：宽 437，高按内容。
+  - 除 Omarchy 外，标题栏使用 GTK 的客户端装饰。状态窗口和询问窗口显示标题，Available 的标题
+    只留给窗口列表。询问窗口的关闭按钮跟随桌面布局，桌面未配置关闭按钮时在右侧补上。
   - 强调色与按钮风格默认取主题：默认按钮加 `suggested-action`、同时**把键盘焦点给它**
     （`gtk_widget_grab_focus()`）——GTK 默认把焦点给第一个可聚焦的控件，不这样做的话回车会按到
     "以后再说"，而不是默认按钮；回车由 `gtk_window_set_default_widget()` 承接，Esc 由窗口的按键
@@ -447,8 +447,8 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
       （`GtkSwitch`）：未选中是 4% 填充、40% 描边、16 px 的旋钮取前景色变暗 1.25 倍；选中是
       18% 填充、无描边、旋钮取前景色；圆角大于 0 时是胶囊，否则是方的；点行内任意处都能切换。
     - 更新说明框用 `dark_background`、同一种描边；链接、进度条用 `accent`，文本选区用 `selection`。
-    - 在 Omarchy 上，询问自动检查的窗口使用 `GtkHeaderBar` 显示标题和关闭按钮。其余窗口沿用
-      Hyprland 的无标题栏布局，标题保留在窗口列表中，可用合成器快捷键关闭。
+    - 包括首次询问在内的所有窗口都不显示标题栏。由 Hyprland 绘制边框，标题保留在窗口列表中。
+      使用合成器的关闭快捷键关闭窗口，与按 Esc 的行为一致。
     - 文件在每次画窗口时重读、变了才换 CSS，所以运行中切换主题会落到下一个窗口。
       `XDG_CURRENT_DESKTOP` 含 GNOME 时不读该文件，GNOME 下的行为不变；
       `DAZZLE_OMARCHY_COLORS=<colors.toml>` 可在任何机器上指定一份调色板，供预览工具使用。
