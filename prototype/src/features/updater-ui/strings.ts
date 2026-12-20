@@ -3,12 +3,8 @@ import { createContext, useContext } from 'react'
 import type { ErrorCode } from './types'
 
 /**
- * The window's wording, taken from Sparkle 2.x rather than invented: the strings are
- * Sparkle's own, English from `Sparkle/Base.lproj/Sparkle.strings` and Simplified Chinese
- * from `Sparkle/zh_CN.lproj/Sparkle.strings`, both at the 2.x tip.
- *
- * The prototype's copy of `src/updater_ui_strings.*`. The window follows the system's
- * preferred language and falls back to English.
+ * Update prompts follow core/src/updater_ui_strings.cpp. The reference states
+ * use Sparkle 2.x wording from Base.lproj and zh_CN.lproj.
  */
 export type Locale = 'en' | 'zh-Hans'
 
@@ -19,7 +15,7 @@ export interface UpdaterUIStrings {
   updating: (app: string) => string
   checking: string
   availableTitle: (app: string) => string
-  availableDetail: (app: string, version: string, current: string) => string
+  availableDetail: (version: string, current: string) => string
   viewReleaseNotes: string
   downloading: string
   downloadedOf: (received: string, total: string) => string
@@ -40,7 +36,7 @@ export interface UpdaterUIStrings {
   ok: string
   automaticDownloads: string
   downloadedTitle: (app: string) => string
-  downloadedDetail: (app: string, version: string) => string
+  downloadedDetail: (version: string) => string
   permissionTitle: string
   permissionDetail: (app: string) => string
   permissionDownloads: string
@@ -70,9 +66,8 @@ export const STRINGS: Record<Locale, UpdaterUIStrings> = {
     softwareUpdate: 'Software Update',
     updating: app => `Updating ${app}`,
     checking: 'Checking for updates…',
-    availableTitle: app => `A new version of ${app} is available!`,
-    availableDetail: (app, version, current) =>
-      `${app} ${version} is now available—you have ${current}. Would you like to download it now?`,
+    availableTitle: app => `Update available for ${app}`,
+    availableDetail: (version, current) => `New version ${version} · Current version ${current}`,
     viewReleaseNotes: 'View Release Notes',
     downloading: 'Downloading update…',
     downloadedOf: (received, total) => `${received} of ${total}`,
@@ -99,9 +94,8 @@ export const STRINGS: Record<Locale, UpdaterUIStrings> = {
     cancel: 'Cancel',
     ok: 'OK',
     automaticDownloads: 'Automatically download and install updates in the future',
-    downloadedTitle: app => `A new version of ${app} is ready to install!`,
-    downloadedDetail: (app, version) =>
-      `${app} ${version} has been downloaded and is ready to use! Would you like to install it and relaunch ${app} now?`,
+    downloadedTitle: app => `Update downloaded for ${app}`,
+    downloadedDetail: version => `Install version ${version} and relaunch now?`,
     permissionTitle: 'Check for updates automatically?',
     permissionDetail: app =>
       `Should ${app} automatically check for updates? You can always check for updates manually from the ${app} menu.`,
@@ -134,9 +128,8 @@ export const STRINGS: Record<Locale, UpdaterUIStrings> = {
     softwareUpdate: '软件更新',
     updating: app => `正在更新${app}`,
     checking: '正在检查更新…',
-    availableTitle: app => `新版本的${app}已经发布`,
-    availableDetail: (app, version, current) =>
-      `${app} ${version}可供下载，您现在的版本是${current}。要现在下载吗？`,
+    availableTitle: app => `${app} 有新版本可用`,
+    availableDetail: (version, current) => `最新版本 ${version}，当前版本 ${current}。`,
     viewReleaseNotes: '查看更新说明',
     downloading: '正在下载更新…',
     downloadedOf: (received, total) => `${received} / ${total}`,
@@ -162,9 +155,8 @@ export const STRINGS: Record<Locale, UpdaterUIStrings> = {
     cancel: '取消',
     ok: '好',
     automaticDownloads: '以后自动下载并安装更新',
-    downloadedTitle: app => `新版本的${app}可以安装了`,
-    downloadedDetail: (app, version) =>
-      `${app} ${version}已下载完毕并可以使用。要立刻安装并重启${app}吗？`,
+    downloadedTitle: app => `${app} 更新已下载`,
+    downloadedDetail: version => `现在安装版本 ${version} 并重新启动应用吗？`,
     permissionTitle: '自动检查更新？',
     permissionDetail: app =>
       `您想让${app}在启动时自动检查更新么？您也可以在程序菜单${app}中手动检查。`,

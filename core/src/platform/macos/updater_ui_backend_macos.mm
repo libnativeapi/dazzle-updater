@@ -1154,10 +1154,10 @@ void DrawOnMain(const UiContent& content) {
                                     backing:NSBackingStoreBuffered
                                       defer:NO];
   SyncWindowControls(window, content);
+  // Blend the native title bar into the content without changing the content rect.
+  window.titlebarAppearsTransparent = YES;
   if (content.window == UiWindow::kUpdateAvailable) {
-    // SUUpdateAlert: a transparent title bar with the title hidden (it stays in the
-    // window list and for accessibility), and the window movable by its background.
-    window.titlebarAppearsTransparent = YES;
+    // Keep the hidden title in the window list and available to accessibility.
     window.titleVisibility = NSWindowTitleHidden;
     window.movableByWindowBackground = YES;
   }

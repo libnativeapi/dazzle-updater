@@ -143,8 +143,8 @@ UiContent BuildContent(const ContentInput& input) {
       content.window = UiWindow::kUpdateAvailable;
       content.window_title = Format(t.app_update, {app});
       content.heading = Format(downloaded ? t.downloaded_title : t.available_title, {app});
-      content.detail = downloaded ? Format(t.downloaded_detail, {app, version})
-                                  : Format(t.available_detail, {app, version, input.current_version});
+      content.detail = downloaded ? Format(t.downloaded_detail, {version})
+                                  : Format(t.available_detail, {version, input.current_version});
       // Whitespace-only notes are no notes: the window shows the link, not an empty box.
       content.notes_markdown = HasText(input.release_notes) ? input.release_notes : std::string();
       if (!HasText(input.release_notes) && !input.release_notes_url.empty()) {

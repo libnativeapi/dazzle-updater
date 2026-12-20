@@ -19,7 +19,7 @@ struct UiStrings {
   const char* app_update;          // {0}: the application name
   const char* checking;
   const char* available_title;     // {0}
-  const char* available_detail;    // {0} name, {1} new version, {2} running version
+  const char* available_detail;    // {0} new version, {1} running version
   const char* view_release_notes;
   const char* downloading;
   const char* downloaded_of;       // {0} received, {1} total
@@ -52,7 +52,7 @@ struct UiStrings {
   const char* skip;
   const char* automatic_downloads;
   const char* downloaded_title;    // {0}
-  const char* downloaded_detail;   // {0} name, {1} new version
+  const char* downloaded_detail;   // {0} new version
 
   const char* permission_title;
   const char* permission_detail;   // {0}

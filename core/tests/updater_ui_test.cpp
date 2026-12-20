@@ -499,8 +499,8 @@ DAZZLE_TEST(updater_ui_user_check_shows_checking_then_the_available_window) {
   EXPECT_EQ(static_cast<int>(content.state), static_cast<int>(UiState::kAvailable));
   EXPECT_EQ(static_cast<int>(content.window), static_cast<int>(UiWindow::kUpdateAvailable));
   EXPECT_EQ(content.window_title, "Test App Update");
-  EXPECT_EQ(content.heading, "A new version of Test App is available!");
-  EXPECT_EQ(content.detail, "Version 1.2.3 is available. You have 1.0.0.");
+  EXPECT_EQ(content.heading, "Update available for Test App");
+  EXPECT_EQ(content.detail, "New version 1.2.3 · Current version 1.0.0");
   EXPECT_EQ(content.notes_markdown, "Fixes a crash.");
   EXPECT_TRUE(content.resizable);
   EXPECT_TRUE(content.checkbox.visible);  // automatic downloads are allowed, so it is offered
@@ -677,9 +677,8 @@ DAZZLE_TEST(updater_ui_later_on_ready_keeps_the_package_for_the_process) {
   fixture.runner->CheckForUpdates();
   const UiContent content = fixture.Settle();
   EXPECT_EQ(static_cast<int>(content.state), static_cast<int>(UiState::kDownloaded));
-  EXPECT_EQ(content.heading, "Test App is ready to update");
-  EXPECT_EQ(content.detail,
-            "Version 1.2.3 downloaded. Install and relaunch Test App?");
+  EXPECT_EQ(content.heading, "Update downloaded for Test App");
+  EXPECT_EQ(content.detail, "Install version 1.2.3 and relaunch now?");
   EXPECT_EQ(content.buttons[2].label, "Install and Relaunch");
   EXPECT_EQ(fixture.port.checks.load(), checks);  // shown without checking again
 }
@@ -853,7 +852,7 @@ DAZZLE_TEST(updater_ui_automatic_downloads_fetch_before_the_user_is_told) {
   const UiContent content = fixture.Settle();
   EXPECT_EQ(static_cast<int>(content.state), static_cast<int>(UiState::kDownloaded));
   EXPECT_EQ(static_cast<int>(content.window), static_cast<int>(UiWindow::kUpdateAvailable));
-  EXPECT_EQ(content.heading, "Test App is ready to update");
+  EXPECT_EQ(content.heading, "Update downloaded for Test App");
   EXPECT_EQ(content.buttons[2].label, "Install and Relaunch");
   EXPECT_EQ(fixture.port.downloads.load(), 1);
   EXPECT_EQ(fixture.backend.Draws(), 1);  // the download in between showed nothing

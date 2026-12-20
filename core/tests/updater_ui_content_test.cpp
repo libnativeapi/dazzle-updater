@@ -295,11 +295,15 @@ DAZZLE_TEST(updater_ui_content_words_the_windows_in_simplified_chinese) {
   const UiContent content = BuildContent(input);
   EXPECT_EQ(content.window_title, "Test App 更新");
   EXPECT_EQ(content.heading, "Test App 有新版本可用");
-  EXPECT_EQ(content.detail, "Test App 1.2.3 已发布，你当前使用的是 1.0.0。");
+  EXPECT_EQ(content.detail, "最新版本 1.2.3，当前版本 1.0.0。");
   EXPECT_EQ(content.buttons[0].label, "跳过此版本");
   EXPECT_EQ(content.buttons[1].label, "以后再说");
   EXPECT_EQ(content.buttons[2].label, "安装更新");
-  EXPECT_EQ(content.window_title, "Test App 更新");
+
+  input.state = UiState::kDownloaded;
+  const UiContent downloaded = BuildContent(input);
+  EXPECT_EQ(downloaded.heading, "Test App 更新已下载");
+  EXPECT_EQ(downloaded.detail, "现在安装版本 1.2.3 并重新启动应用吗？");
 
   ContentInput downloading = Input(UiState::kDownloading);
   downloading.strings = &Chinese();
@@ -395,6 +399,7 @@ DAZZLE_TEST(updater_ui_content_words_store_distributions_and_hides_auto_download
     EXPECT_FALSE(zh_content.checkbox.visible);
     for (const auto* content : {&en_content, &zh_content}) {
       EXPECT_TRUE(content->heading.find(en.app_name) != std::string::npos);
+      EXPECT_TRUE(content->detail.find(en.app_name) == std::string::npos);
       EXPECT_TRUE(content->detail.find(en.update_display_version) != std::string::npos);
       EXPECT_TRUE(content->detail.find(en.current_version) != std::string::npos);
     }

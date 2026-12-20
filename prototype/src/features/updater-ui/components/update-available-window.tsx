@@ -70,15 +70,14 @@ export function UpdateAvailableWindow({
     : critical
       ? t.reference.criticalDetail(appName, release.displayVersion, currentVersion)
       : downloaded
-        ? t.downloadedDetail(appName, release.displayVersion)
-        : t.availableDetail(appName, release.displayVersion, currentVersion)
+        ? t.downloadedDetail(release.displayVersion)
+        : t.availableDetail(release.displayVersion, currentVersion)
   const install = informationOnly ? t.reference.learnMore : downloaded ? t.installAndRelaunch : t.installUpdate
 
   return (
     <Window
-      // SUUpdateAlert.xib: "Software Update" in a transparent title bar, 532 × 370 with a
-      // 462 × 150 minimum, resizable and miniaturisable.
       title={t.softwareUpdate}
+      titleHidden
       movableByBackground
       controls={{ close: !critical, minimize: true, zoom: true }}
       width={532}

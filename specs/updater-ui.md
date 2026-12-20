@@ -202,8 +202,8 @@ stateDiagram-v2
 | 状态 | 窗口 | 窗口内容 | 按钮 | 调用的 Updater 方法 |
 |---|---|---|---|---|
 | Checking | Status | 不确定进度条，"正在检查更新…" | 取消 | `CheckForUpdates()` |
-| Available | Available | 应用图标；"{应用名} 有新版本可用"；"{应用名} {新版本} 已发布，你当前使用的是 {当前版本}。"；可滚动的更新说明；复选框"以后自动下载并安装更新" | 跳过此版本 ··· 以后再说 · **安装更新** | `GetUpdateDisplayVersion()`、`GetUpdateReleaseNotes()` 等 |
-| Downloaded | Available | 同 Available，标题为"{应用名} 的新版本已准备好安装"，说明为"{应用名} {新版本} 已下载完成。要现在安装并重新启动 {应用名} 吗？" | 跳过此版本 ··· 以后再说 · **安装并重新启动** | `IsUpdateDownloaded()` |
+| Available | Available | 应用图标；"{应用名} 有新版本可用"；"最新版本 {新版本}，当前版本 {当前版本}。"；可滚动的更新说明；复选框"以后自动下载并安装更新" | 跳过此版本 ··· 以后再说 · **安装更新** | `GetUpdateDisplayVersion()`、`GetUpdateReleaseNotes()` 等 |
+| Downloaded | Available | 同 Available，标题为"{应用名} 更新已下载"，说明为"现在安装版本 {新版本} 并重新启动应用吗？" | 跳过此版本 ··· 以后再说 · **安装并重新启动** | `IsUpdateDownloaded()` |
 | Downloading | Status | 确定进度条，"已下载 12.3 MB / 46.0 MB"；总大小未知时为不确定进度条 | 取消 | `DownloadUpdate()`；每 100 ms 读 `GetDownloadProgress()`；取消时 `CancelDownload()` |
 | Ready | Status | "更新已准备就绪" | 以后再说 · **安装并重新启动** | — |
 | Installing | Status | "正在安装…"（很短） | 无 | `InstallUpdate()`，成功后退出应用（见下） |
@@ -334,7 +334,8 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
   - 标题、说明、诊断信息或进度条按 8 的间距纵向排列。标题区至少与图标等高。
     标题区、更新说明框、复选框和操作行之间各留 12。隐藏的行不留额外间距。
     安装期间隐藏操作按钮，保留操作行高度。右边距和底边距为 20。
-- macOS 窗口使用标准 `NSWindow` 和 AppKit 原生控件。手工布局按控件的对齐矩形计算，
+- macOS 窗口使用标准 `NSWindow` 和 AppKit 原生控件。三个更新窗口都使用透明标题栏，
+  隐去标题栏下方的分割线，内容区仍从标题栏下方开始。手工布局按控件的对齐矩形计算，
   图标画布包含遮罩与阴影的空间。仅在指定主题色时自绘进度条（见“主题色”）。
   - macOS 26 起三个窗口的操作按钮统一使用 `NSControlSizeLarge`，更早的系统使用常规尺寸。
     用 macOS 26 或更新的 SDK 构建时，在 macOS 26 及以上系统中，操作按钮使用 AppKit 的
@@ -346,7 +347,7 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     `textBackgroundColor`。默认按钮带 `\r` 键等价符，由 AppKit 画成强调色；状态的"退路"（以后再说/
     跳过/取消）带 `\033`，Esc 等同于按它。应用图标取 `[NSApp applicationIconImage]`。
   - **UpdateAvailableWindow** = `Sparkle/SUUpdateAlert.xib`：`Titled | Closable | Miniaturizable |
-    Resizable`，标题栏透明、标题隐藏（留给窗口列表与无障碍）、可按背景拖动；内容 532 × 370，最小
+    Resizable`，标题隐藏（留给窗口列表与无障碍）、可按背景拖动；内容 532 × 370，最小
     462 × 150。按钮行较宽时，按按钮实测宽度、间距和两侧边距提高最小宽度，避免缩放时重叠。
     标题行至少 52 高，标题和说明相距 8，标题行与说明框相距 12。说明框左右各留 20，
     占用其余高度且不低于 200。勾选框与说明框相距 12。按钮行中跳过此版本靠左，
