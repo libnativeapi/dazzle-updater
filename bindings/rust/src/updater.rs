@@ -80,6 +80,22 @@ impl Updater {
         unsafe { ffi::dazzle_updater_set_current_version(version.as_ptr()) }
     }
 
+    /// Whether TestFlight build comparison is enabled.
+    pub fn is_test_flight_build_comparison_enabled(&self) -> bool {
+        unsafe { ffi::dazzle_updater_is_test_flight_build_comparison_enabled() }
+    }
+
+    /// Compare numeric build metadata for TestFlight releases of the same version.
+    ///
+    /// Pass the build in `set_current_version()` and the release index's version, e.g.
+    /// "1.0.0+9" and "1.0.0+10". Missing or non-numeric builds cannot trigger a
+    /// same-version update. Other distributions always ignore build metadata.
+    ///
+    /// - `enabled`: Whether to compare TestFlight builds (default false).
+    pub fn set_test_flight_build_comparison_enabled(&self, enabled: bool) {
+        unsafe { ffi::dazzle_updater_set_test_flight_build_comparison_enabled(enabled) }
+    }
+
     /// Get the public key that installer signatures are verified against.
     ///
     /// Returns the key set with `set_public_key()`, or "" if none has been set.

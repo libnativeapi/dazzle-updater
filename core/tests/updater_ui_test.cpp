@@ -8,6 +8,15 @@
 #include "../src/updater_ui_state.h"
 #include "../src/updater_ui_strings.h"
 
+#ifdef DAZZLE_STORE_ONLY
+#include "../src/foundation/http.h"
+#include "../src/release_index_source.h"
+#include "../src/store_target.h"
+#include "../src/updater.h"
+#include "../src/updater_ui.h"
+#include <cstdlib>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -995,3 +1004,84 @@ DAZZLE_TEST(updater_ui_store_update_opens_store_only_on_click_and_never_download
     EXPECT_EQ(fixture.port.installs.load(), 0);
   }
 }
+
+#ifdef DAZZLE_STORE_ONLY
+// Only the windows and URL opener are simulated. The worker calls the real Updater,
+// NSURLSession and index parser for both manual and authorized background checks.
+DAZZLE_TEST(macos_store_build_checks_only_the_index_and_waits_for_confirmation) {
+  using namespace dazzle_updater;
+  EXPECT_FALSE(SystemSupportsDownload());
+  EXPECT_FALSE(SystemSupportsInstall());
+  EXPECT_TRUE(SystemSupportedInstallFormats().empty());
+  UpdaterUI::GetInstance().SetAutomaticDownloadsAllowed(true);
+  EXPECT_FALSE(UpdaterUI::GetInstance().IsAutomaticDownloadsAllowed());
+
+  auto& updater = Updater::GetInstance();
+  auto& index = ReleaseIndexSource::GetInstance();
+  updater.SetCurrentVersion("1.0.0+25");
+  updater.SetTestFlightBuildComparisonEnabled(true);
+  updater.SetDistribution("appstore");
+  EXPECT_FALSE(updater.CheckForUpdates());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("invalid-index"));
+
+  const char* url = std::getenv("DAZZLE_STORE_TEST_URL");
+  EXPECT_TRUE(url != nullptr);
+  if (!url) return;
+  index.SetUrl(url);
+  index.SetAcceptLanguage("zh-Hans");
+  const auto transfer = HttpClient::GetInstance().Get(url, "/dev/null", HttpProgress());
+  EXPECT_FALSE(transfer.ok);
+  EXPECT_EQ(transfer.error_code, std::string("unsupported-platform"));
+
+  for (const std::string distribution : {"appstore", "testflight"}) {
+    const bool beta = distribution == "testflight";
+    updater.SetDistribution(distribution);
+    updater.SetStoreAppId(beta ? "AbCdEf12" : "6448123456");
+    std::vector<std::string> opened;
+    SetExternalUrlOpenerForTesting([&](const std::string& target, std::string*, std::string*) {
+      opened.push_back(target);
+      return true;
+    });
+    MemoryStore prefs;
+    RecordingBackend backend;
+    UiRunner runner(backend, internal::GetUpdaterPort(), prefs, internal::UiStringsFor({"en"}));
+    EXPECT_TRUE(runner.CheckForUpdatesInBackground());
+    EXPECT_TRUE(backend.LastState() == UiState::kPermission);
+    EXPECT_FALSE(backend.Last().checkbox.visible);
+    backend.Send(UiEventKind::kPrimary);
+    runner.WaitForIdle();
+    EXPECT_TRUE(prefs.Read().automatic_checks);
+    EXPECT_TRUE(backend.LastState() == UiState::kAvailable);
+    EXPECT_FALSE(backend.Last().checkbox.visible);
+    EXPECT_TRUE(backend.Last().detail.find(beta ? "1.0.0+26" : "2.0") != std::string::npos);
+    EXPECT_TRUE(opened.empty());
+    backend.Send(UiEventKind::kSecondary);
+
+    EXPECT_TRUE(runner.CheckForUpdates());
+    runner.WaitForIdle();
+    EXPECT_TRUE(backend.LastState() == UiState::kAvailable);
+    EXPECT_EQ(updater.GetUpdateAction(), std::string("open-store"));
+    EXPECT_EQ(updater.GetUpdateVersion(), std::string(beta ? "1.0.0+26" : "2.0"));
+    EXPECT_EQ(updater.GetUpdateSize(), 0);
+    EXPECT_TRUE(opened.empty());
+    backend.Send(UiEventKind::kPrimary);
+    runner.WaitForIdle();
+    EXPECT_EQ(opened, std::vector<std::string>{beta ? "itms-beta://testflight.apple.com/join/AbCdEf12"
+                                                  : "macappstore://apps.apple.com/app/id6448123456"});
+    EXPECT_EQ(backend.Quits(), 0);
+    EXPECT_FALSE(updater.DownloadUpdate());
+    EXPECT_FALSE(updater.InstallUpdate());
+    EXPECT_FALSE(updater.IsUpdateDownloaded());
+    SetExternalUrlOpenerForTesting({});
+  }
+  for (const char* invalid : {"", "standalone", "msstore"}) {
+    updater.SetDistribution(invalid);
+    EXPECT_FALSE(updater.CheckForUpdates());
+    EXPECT_EQ(updater.GetErrorCode(), std::string("invalid-distribution"));
+    EXPECT_FALSE(updater.IsUpdateAvailable());
+    EXPECT_FALSE(updater.OpenUpdateStore());
+    EXPECT_FALSE(updater.DownloadUpdate());
+    EXPECT_FALSE(updater.InstallUpdate());
+  }
+}
+#endif

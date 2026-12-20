@@ -143,6 +143,59 @@ download and rejection with the wrong key. HTTP tests use a local Python server
 and RFC 8032 test vectors; they never install an update or open windows. Tests
 requiring HTTP skip when the native core lacks an HTTP implementation.
 
+## Sandboxed macOS store application
+
+From this directory build and check the library **before** embedding it in a
+Mac App Store or TestFlight target.
+
+```sh
+./build-native.sh -DDAZZLE_STORE_ONLY=ON
+sh ../../core/tests/check_store_binary.sh build/lib/libDazzleUpdater.dylib
+```
+
+Use the local package and embedding steps above. Add
+[StoreExample.swift](Examples/StoreExample/StoreExample.swift) as the app entry
+point in a macOS 13+ SwiftUI target. Use the [example entitlements](Examples/StoreExample/StoreExample.entitlements)
+for App Sandbox and outgoing connections. Supply these string values in the
+host target's Info.plist. Replace the sample identifiers and URL with your own.
+
+| Key | Mac App Store | TestFlight |
+| --- | --- | --- |
+| `StoreExampleDistribution` | `appstore` | `testflight` |
+| `StoreExampleAppID` | `6448123456` | `AbCdEf12` (public link code) |
+| `StoreExampleIndex` | `https://example.com/releases.json` | `https://example.com/releases.json` |
+
+The app asks for automatic check permission on first appearance. Its button
+also checks manually. Both flows use the host's store target. The app requires
+no installer key, helper or access to its parent directory. Check the **embedded**
+library with the same script before stripping. A plain `./build-native.sh` or
+`make swift` restores the full native build in the same output directory.
+
+## TestFlight builds
+
+For an index entry such as
+`{"version":"1.0.0+26","distribution":"testflight","assets":[]}`,
+pass the marketing version and build together. Call this from a running macOS app.
+
+```swift
+func configureTestFlight(index: String, publicLink: String) {
+    let updater = Updater.shared
+    ReleaseIndexSource.shared.url = index
+    updater.distribution = "testflight"
+    updater.storeURL = publicLink
+    updater.isTestFlightBuildComparisonEnabled = true
+    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+       let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+        updater.currentVersion = "\(version)+\(build)"  // e.g. 1.0.0+25
+    }
+    _ = UpdaterUI.shared.checkForUpdatesInBackground()
+}
+```
+
+Use `UpdaterUI.shared.checkForUpdates()` for a menu action. Both checks use the
+same selection rules. Only the user's confirmation opens TestFlight. The flag
+defaults to false and has no effect on any other distribution.
+
 ## License
 
 MIT

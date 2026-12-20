@@ -26,6 +26,7 @@ NSString* ToNSString(const std::string& value) {
   return [NSString stringWithUTF8String:value.c_str()];
 }
 
+#ifndef DAZZLE_STORE_ONLY
 std::string BundleIdentifier() {
   return ToUtf8([[NSBundle mainBundle] bundleIdentifier]);
 }
@@ -134,13 +135,18 @@ bool StartInstallHelper(NSString* working_directory, NSString* app_path, NSStrin
   }
   return true;
 }
-
+#endif
 }  // namespace
 
 bool SystemSupportsCheck() {
   return true;
 }
 
+#ifdef DAZZLE_STORE_ONLY
+bool SystemSupportsDownload() { return false; }
+bool SystemSupportsInstall() { return false; }
+std::vector<std::string> SystemSupportedInstallFormats() { return {}; }
+#else
 bool SystemSupportsDownload() {
   return true;
 }
@@ -152,6 +158,7 @@ bool SystemSupportsInstall() {
 std::vector<std::string> SystemSupportedInstallFormats() {
   return {"zip"};
 }
+#endif
 
 std::string SystemName() {
   return "macos";
@@ -189,6 +196,7 @@ std::string AppNameFromPlatform() {
   return name;
 }
 
+#ifndef DAZZLE_STORE_ONLY
 std::string AppIdentityFromPlatform() {
   const std::string identifier = BundleIdentifier();
   if (!identifier.empty()) {
@@ -369,6 +377,7 @@ bool InstallDownloadedUpdate(const std::string& downloaded_path, const std::stri
   }
   return true;
 }
+#endif
 
 bool OpenExternalUrl(const std::string& url, std::string* error, std::string* error_code) {
   @autoreleasepool {

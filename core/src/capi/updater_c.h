@@ -34,6 +34,14 @@ void dazzle_updater_set_current_version(const char* version);
 DAZZLE_EXPORT
 char* dazzle_updater_get_current_version(void);
 
+/// Compare numeric build metadata for TestFlight releases of the same version.
+DAZZLE_EXPORT
+void dazzle_updater_set_test_flight_build_comparison_enabled(bool enabled);
+
+/// Whether TestFlight build comparison is enabled.
+DAZZLE_EXPORT
+bool dazzle_updater_is_test_flight_build_comparison_enabled(void);
+
 /// Set the public key that installer signatures are verified against.
 ///
 /// String parameters accept NULL as an empty string.

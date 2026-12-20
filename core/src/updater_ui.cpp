@@ -14,9 +14,14 @@ namespace dazzle_updater {
 namespace {
 
 internal::UiRunner& Runner() {
-  static internal::UiRunner* runner = new internal::UiRunner(
-      internal::GetUiBackend(), internal::GetUpdaterPort(), GetUiPreferencesStore(),
-      internal::GetUiStrings());
+  static internal::UiRunner* runner = [] {
+    auto* instance = new internal::UiRunner(internal::GetUiBackend(), internal::GetUpdaterPort(),
+                                            GetUiPreferencesStore(), internal::GetUiStrings());
+#ifdef DAZZLE_STORE_ONLY
+    instance->SetAutomaticDownloadsAllowed(false);
+#endif
+    return instance;
+  }();
   return *runner;
 }
 
@@ -59,7 +64,9 @@ void UpdaterUI::ResetPreferences() { Runner().ResetPreferences(); }
 bool UpdaterUI::IsAutomaticDownloadsEnabled() const { return Runner().IsAutomaticDownloadsEnabled(); }
 
 void UpdaterUI::SetAutomaticDownloadsAllowed(bool allowed) {
+#ifndef DAZZLE_STORE_ONLY
   Runner().SetAutomaticDownloadsAllowed(allowed);
+#endif
 }
 
 bool UpdaterUI::IsAutomaticDownloadsAllowed() const { return Runner().IsAutomaticDownloadsAllowed(); }

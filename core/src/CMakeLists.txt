@@ -18,6 +18,12 @@ option(DAZZLE_BUILD_SHARED "Build dazzle_updater as a shared library" OFF)
 # binding built either way links and runs.
 option(DAZZLE_WITH_UPDATER_UI "Build the built-in UpdaterUI native windows" ON)
 
+# A store binary keeps the same public ABI but has no package download or installer.
+option(DAZZLE_STORE_ONLY "Build only for the macOS App Store and TestFlight" OFF)
+if(DAZZLE_STORE_ONLY AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    message(FATAL_ERROR "DAZZLE_STORE_ONLY is currently supported only on macOS")
+endif()
+
 # Enable Objective-C++
 if(APPLE)
     enable_language(OBJCXX)
@@ -36,14 +42,19 @@ list(REMOVE_ITEM COMMON_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/foundation/updater_ui_backend_default.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/foundation/updater_ui_preferences_default.cpp")
 
-# Vendored third-party code (core/third_party/, never edited locally): Monocypher
-# provides Ed25519, nlohmann/json is a single header included by the release index
-# parser. Both are compiled into the library and hidden from it (PRIVATE include).
-set(THIRD_PARTY_SOURCES
-  "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/monocypher/monocypher.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/monocypher/monocypher-ed25519.c"
-)
+# The index parser always needs nlohmann/json. Only the standalone updater
+# needs a package cache and Monocypher for signature verification.
 set(THIRD_PARTY_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party")
+set(THIRD_PARTY_SOURCES "")
+if(DAZZLE_STORE_ONLY)
+    list(REMOVE_ITEM COMMON_SOURCES
+        "${CMAKE_CURRENT_SOURCE_DIR}/update_cache.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ed25519.cpp")
+else()
+    list(APPEND THIRD_PARTY_SOURCES
+        "${THIRD_PARTY_INCLUDE_DIR}/monocypher/monocypher.c"
+        "${THIRD_PARTY_INCLUDE_DIR}/monocypher/monocypher-ed25519.c")
+endif()
 
 # C API source files
 file(GLOB CAPI_SOURCES "capi/*.cpp" "capi/*.c")
@@ -296,6 +307,10 @@ add_library(dazzle_updater ${DAZZLE_LIBRARY_TYPE}
   ${THIRD_PARTY_SOURCES}
   ${SEAM_FALLBACK_SOURCES}
 )
+
+if(DAZZLE_STORE_ONLY)
+    target_compile_definitions(dazzle_updater PRIVATE DAZZLE_STORE_ONLY=1)
+endif()
 
 # Propagate the language requirement to anything that links dazzle_updater; the
 # CMAKE_CXX_STANDARD variables above only govern this directory's targets.

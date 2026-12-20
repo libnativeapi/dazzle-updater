@@ -89,6 +89,25 @@ public sealed class Updater
     }
 
     /// <summary>
+    /// Whether TestFlight build comparison is enabled.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Compare numeric build metadata for TestFlight releases of the same version.
+    /// </para>
+    /// <para>
+    /// Pass the build in <c>CurrentVersion</c> and the release index's version, e.g.
+    /// "1.0.0+9" and "1.0.0+10". Missing or non-numeric builds cannot trigger a
+    /// same-version update. Other distributions always ignore build metadata.
+    /// </para>
+    /// </remarks>
+    public bool IsTestFlightBuildComparisonEnabled
+    {
+        get => NativeMethods.dazzle_updater_is_test_flight_build_comparison_enabled();
+        set => NativeMethods.dazzle_updater_set_test_flight_build_comparison_enabled(value);
+    }
+
+    /// <summary>
     /// Get the public key that installer signatures are verified against.
     /// </summary>
     /// <remarks>
