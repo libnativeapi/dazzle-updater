@@ -1,5 +1,6 @@
 #include "test_support.h"
 
+#include "../src/foundation/system.h"
 #include "../src/updater_ui_content.h"
 #include "../src/updater_ui_state.h"
 #include "../src/updater_ui_strings.h"
@@ -193,7 +194,7 @@ DAZZLE_TEST(updater_ui_content_shows_the_checkbox_only_where_it_belongs) {
   UiContent content = BuildContent(input);
   EXPECT_TRUE(content.checkbox.visible);
   EXPECT_TRUE(content.checkbox.checked);
-  EXPECT_EQ(content.checkbox.label, "Automatically download and install updates in the future");
+  EXPECT_EQ(content.checkbox.label, "Automatically download and install future updates");
 
   // The permission prompt words its own check box, and starts unchecked.
   ContentInput permission = Input(UiState::kPermission);
@@ -238,12 +239,6 @@ DAZZLE_TEST(updater_ui_content_names_the_error_and_explains_it_by_code) {
       {"disk-space",
        "There isn’t enough free disk space to download the update. Free up some space and try "
        "again."},
-      {"permission",
-       "Test App can’t be replaced. Allow Test App to modify apps in System Settings › Privacy & "
-       "Security › App Management, or use an account that can."},
-      {"app-location",
-       "Test App is running from a read-only or temporary location and can’t be updated there. Move "
-       "it to the Applications folder, open it from there and try again."},
       {"installer", "The installer couldn’t be started. Try again later."},
       // Anything the spec's table does not list reads as an unknown error.
       {"busy", "An unknown error occurred. Try again later."},
@@ -256,6 +251,22 @@ DAZZLE_TEST(updater_ui_content_names_the_error_and_explains_it_by_code) {
     const UiContent content = BuildContent(input);
     EXPECT_EQ(content.detail, std::string(expectation.text));
   }
+}
+
+DAZZLE_TEST(updater_ui_content_install_recovery_matches_the_platform) {
+  ContentInput error = Input(UiState::kError);
+  const bool mac = dazzle_updater::SystemName() == "macos";
+  error.error_code = "permission";
+  EXPECT_EQ(BuildContent(error).detail,
+            mac ? "Test App can’t be replaced. Allow Test App to modify apps in System Settings › "
+                  "Privacy & Security › App Management, or use an account that can."
+                : "You don’t have permission to replace Test App. Try again with an account that "
+                  "can write to the installation folder.");
+  error.error_code = "app-location";
+  EXPECT_EQ(BuildContent(error).detail,
+            mac ? "Test App is running from a read-only or temporary location and can’t be updated "
+                  "there. Move it to the Applications folder, open it from there and try again."
+                : "Run Test App from a permanent, writable installation folder and try again.");
 }
 
 DAZZLE_TEST(updater_ui_content_names_the_error_after_the_step_that_failed) {
@@ -299,9 +310,15 @@ DAZZLE_TEST(updater_ui_content_words_the_windows_in_simplified_chinese) {
   ContentInput error = Input(UiState::kError);
   error.strings = &Chinese();
   error.error_code = "permission";
+  const bool mac = dazzle_updater::SystemName() == "macos";
   EXPECT_EQ(BuildContent(error).detail,
-            "没有权限替换 Test App。请在\"系统设置 → 隐私与安全性 → App 管理\"中允许 Test App 修改应用，"
-            "或以有权限的账户运行。");
+            mac ? "没有权限替换 Test App。请在\"系统设置 → 隐私与安全性 → App 管理\"中允许 Test App 修改应用，"
+                  "或以有权限的账户运行。"
+                : "没有权限替换 Test App。请使用有权写入安装目录的账户重试。");
+  error.error_code = "app-location";
+  EXPECT_EQ(BuildContent(error).detail,
+            mac ? "Test App 正在从只读或临时位置运行，无法原地更新。请将它移到\"应用程序\"文件夹，从那里重新打开后再试。"
+                : "请从可写的非临时安装目录运行 Test App，然后重试。");
 
   ContentInput permission = Input(UiState::kPermission);
   permission.strings = &Chinese();
@@ -360,6 +377,10 @@ DAZZLE_TEST(updater_ui_content_words_store_distributions_and_hides_auto_download
     ContentInput en = Input(UiState::kAvailable);
     en.update_action = "open-store";
     en.update_distribution = item.distribution;
+    // Store releases can differ only in their build numbers.
+    en.current_version = "1.0.0+25";
+    en.update_version = "1.0.0+26";
+    en.update_display_version = en.update_version;
     en.show_automatic_downloads = true;
     en.automatic_downloads_checked = true;
     const UiContent en_content = BuildContent(en);
@@ -372,6 +393,11 @@ DAZZLE_TEST(updater_ui_content_words_store_distributions_and_hides_auto_download
     const UiContent zh_content = BuildContent(zh);
     EXPECT_EQ(zh_content.buttons[2].label, std::string(item.chinese_button));
     EXPECT_FALSE(zh_content.checkbox.visible);
+    for (const auto* content : {&en_content, &zh_content}) {
+      EXPECT_TRUE(content->heading.find(en.app_name) != std::string::npos);
+      EXPECT_TRUE(content->detail.find(en.update_display_version) != std::string::npos);
+      EXPECT_TRUE(content->detail.find(en.current_version) != std::string::npos);
+    }
   }
 
   ContentInput store_err = Input(UiState::kError);

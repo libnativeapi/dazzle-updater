@@ -1,4 +1,5 @@
 #include "../../foundation/updater_ui_backend.h"
+#include "../../foundation/updater_ui_layout.h"
 #include "../../updater_ui_color.h"
 #include "../../updater_ui_state.h"
 #include "updater_ui_notes_linux.h"
@@ -53,6 +54,8 @@ using dazzle_updater::internal::UiProgress;
 using dazzle_updater::internal::UiState;
 using dazzle_updater::internal::UiWindow;
 
+using namespace dazzle_updater::internal::ui_layout;
+
 // --- metrics (../../../specs/updater-ui.md, "外观") -----------------------------------
 //
 // The prototype's spacing and type sizes, in GTK's own units. Linux has no Sparkle
@@ -60,11 +63,6 @@ using dazzle_updater::internal::UiWindow;
 // needs — except the update-available window, which opens at the spec's own size and
 // scrolls its notes instead of growing with them.
 
-constexpr int kMargin = 20;             // 四周 20 pt 边距
-constexpr int kIconSize = 64;           // 64 pt 应用图标
-constexpr int kIconGap = 8;             // the icon and the text beside it
-constexpr int kGap = 12;                // between groups of controls
-constexpr int kTextGap = 8;             // between a heading and its detail
 constexpr int kNotesMinHeight = 200;    // 更新说明区域最小高 200 pt
 constexpr int kAvailableWidth = 532;    // 内容区默认 532 × 370 pt
 constexpr int kAvailableHeight = 370;
@@ -72,22 +70,19 @@ constexpr int kAvailableMinWidth = 462;
 constexpr int kAvailableMinHeight = 150;
 constexpr int kStatusWidth = 400;       // 内容区宽 400 pt
 constexpr int kPermissionWidth = 437;   // 内容区宽 437 pt
-constexpr int kButtonMinWidth = 100;
 /// The text columns, in pixels: the window's content width minus its margins, the icon and
 /// the gap beside it (../specs/updater-ui.md, "外观").
 constexpr int kAvailableTextWidth = kAvailableWidth - 2 * kMargin - kIconSize - kIconGap;
 constexpr int kStatusTextWidth = kStatusWidth - 2 * kMargin - kIconSize - kIconGap;
-constexpr int kPermissionTextWidth = kPermissionWidth - 2 * kMargin - kIconSize - 16;
-constexpr int kStatusBodyWidth = kStatusWidth - 2 * kMargin;
 constexpr int kPulseIntervalMs = 100;
 
 const char* const kStylesheet =
+    ".dazzle_updater-icon { margin: -4px; }\n"
     ".dazzle_updater-heading { font-weight: bold; }\n"
     ".dazzle_updater-detail { }\n"
     ".dazzle_updater-status { font-size: 11px; opacity: 0.65; }\n"
     ".dazzle_updater-notes { border: 1px solid alpha(currentColor, 0.15); border-radius: 6px; }\n"
-    ".dazzle_updater-notes text { background-color: transparent; }\n"
-    ".dazzle_updater-buttons button { min-width: 100px; }\n";
+    ".dazzle_updater-notes text { background-color: transparent; }\n";
 
 // --- state shared with the main thread, main thread only ------------------------------
 
@@ -335,7 +330,7 @@ int HyprlandRounding() {
 /// Ui/Toggle.qml, Ui/ToggleSwitch.qml, and the [controls] of shell.toml):
 ///
 /// - everything is set in the `monospace` alias at 12 px (the shell's base size), a
-///   heading at 16 px, a toggle's label at 13 px bold, dim text at 11 px;
+///   heading at 14 px, a toggle's label at 12 px bold, dim text at 11 px;
 /// - a control at rest is the foreground at 4 % over the window with a 1 px border at
 ///   40 %; under the pointer or the keyboard 8 % and 25 %; pressed 22 %. The chosen one
 ///   (the default button) is 18 % with its text in the accent, bold;
@@ -363,7 +358,7 @@ std::string OmarchyStylesheet(const OmarchyPalette& palette) {
   css += "window.dazzle_updater { background-color: " + bg + "; color: " + fg +
          "; font-family: monospace; font-size: 12px; }\n";
   css += w + ".dazzle_updater-heading { color: " + palette.bright_foreground +
-         "; font-size: 16px; font-weight: bold; }\n";
+         "; font-size: 14px; font-weight: bold; }\n";
   css += w + ".dazzle_updater-status { color: " + palette.dark_foreground +
          "; opacity: 1; font-size: 11px; }\n";
   css += w + "*:focus-visible { outline: none; }\n";
@@ -392,7 +387,7 @@ std::string OmarchyStylesheet(const OmarchyPalette& palette) {
   css += w + ".dazzle_updater-toggle { background-color: " + fill_normal + "; border: 1px solid " +
          border_normal + "; border-radius: " + radius + "; padding: 16px 12px; }\n";
   css += w + ".dazzle_updater-toggle:hover " + hover;
-  css += w + ".dazzle_updater-toggle label { font-weight: bold; font-size: 13px; color: " + fg + "; }\n";
+  css += w + ".dazzle_updater-toggle label { font-weight: bold; font-size: 12px; color: " + fg + "; }\n";
   css += w + "switch { background-image: none; background-color: " + fill_normal +
          "; border: 1px solid " + border_normal + "; border-radius: " + switch_radius +
          "; min-width: 40px; min-height: 20px; box-shadow: none; }\n";
@@ -556,8 +551,10 @@ const char* AppIconName() {
 
 GtkWidget* MakeIcon() {
   GtkWidget* image = gtk_image_new_from_icon_name(AppIconName());
-  gtk_image_set_pixel_size(GTK_IMAGE(image), kIconSize);
-  gtk_widget_set_size_request(image, kIconSize, kIconSize);
+  // Let the transparent GNOME icon border extend beyond the content grid.
+  constexpr int kInset = 4;
+  gtk_image_set_pixel_size(GTK_IMAGE(image), kIconSize + 2 * kInset);
+  gtk_widget_add_css_class(image, "dazzle_updater-icon");
   gtk_widget_set_valign(image, GTK_ALIGN_START);
   return image;
 }
@@ -740,7 +737,7 @@ void SetCheckboxActive(bool active) {
 /// right, the row drawn as a control and clickable anywhere.
 GtkWidget* MakeCheckbox(const UiCheckbox& checkbox) {
   if (OmarchyActive()) {
-    GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGap);
+    GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGroupGap);
     gtk_widget_add_css_class(row, "dazzle_updater-toggle");
     GtkWidget* label = gtk_label_new(checkbox.label.c_str());
     gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
@@ -770,7 +767,7 @@ GtkWidget* MakeCheckbox(const UiCheckbox& checkbox) {
 
 /// The state's action row, at the trailing edge — except Skip This Version, which sits at
 /// the leading edge on its own ("跳过此版本 ··· 以后再说 · 安装更新", as in SUUpdateAlert and
-/// the prototype), with Later and Install equal in width. The default button is the
+/// the prototype), with each action sized to its label. The default button is the
 /// window's default widget, so Return presses it; the window's own Escape handling reports
 /// the same event a close does, which is what the spec asks of both.
 GtkWidget* MakeButtons(const UiContent& content) {
@@ -778,13 +775,11 @@ GtkWidget* MakeButtons(const UiContent& content) {
   for (const UiButton& button : content.buttons) {
     has_skip = has_skip || button.event == UiEventKind::kSkip;
   }
-  GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGap);
+  GtkWidget* row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGroupGap);
   gtk_widget_set_halign(row, has_skip ? GTK_ALIGN_FILL : GTK_ALIGN_END);
-  gtk_widget_add_css_class(row, "dazzle_updater-buttons");
   GtkWidget* trailing = row;
   if (has_skip) {
-    trailing = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGap);
-    gtk_box_set_homogeneous(GTK_BOX(trailing), TRUE);
+    trailing = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGroupGap);
     gtk_widget_set_halign(trailing, GTK_ALIGN_END);
     gtk_widget_set_hexpand(trailing, TRUE);
   }
@@ -835,21 +830,39 @@ void SyncProgress(const UiProgress& progress) {
   }
 }
 
+GtkWidget* MakeContentBox(int width) {
+  GtkWidget* root = gtk_box_new(GTK_ORIENTATION_VERTICAL, kGroupGap);
+  // GTK adds margins to a size request. Resizable windows set the width
+  // on the toplevel instead, so they can shrink below their opening size.
+  if (width > 0) {
+    gtk_widget_set_size_request(root, width - 2 * kMargin, -1);
+  }
+  gtk_widget_set_margin_start(root, kMargin);
+  gtk_widget_set_margin_end(root, kMargin);
+  gtk_widget_set_margin_top(root, OmarchyActive() ? kUndecoratedTopPadding : kTopPadding);
+  gtk_widget_set_margin_bottom(root, kMargin);
+  return root;
+}
+
+// Use the icon as the anchor on every page. Only the bottom of the text
+// column moves as the heading or description wraps.
+GtkWidget* MakeHeaderText() {
+  GtkWidget* column = gtk_box_new(GTK_ORIENTATION_VERTICAL, kTextGap);
+  gtk_widget_set_hexpand(column, TRUE);
+  gtk_widget_set_valign(column, GTK_ALIGN_START);
+  // The first line includes the font's own leading.
+  gtk_widget_set_margin_top(column, kHeadingOffset - (OmarchyActive() ? 4 : 3));
+  return column;
+}
+
 /// The UpdateAvailableWindow: the icon and the version lines, the notes, the automatic
 /// downloads check box and the state's buttons.
 GtkWidget* MakeAvailableBody(const UiContent& content) {
-  GtkWidget* root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-  gtk_widget_set_size_request(root, kAvailableWidth, -1);
-  gtk_widget_set_margin_start(root, kMargin);
-  gtk_widget_set_margin_end(root, kMargin);
-  gtk_widget_set_margin_top(root, kMargin);
-  gtk_widget_set_margin_bottom(root, kMargin);
+  GtkWidget* root = MakeContentBox(content.resizable ? 0 : kAvailableWidth);
 
   GtkWidget* title_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kIconGap);
   gtk_box_append(GTK_BOX(title_row), MakeIcon());
-  GtkWidget* text_column = gtk_box_new(GTK_ORIENTATION_VERTICAL, kTextGap);
-  gtk_widget_set_hexpand(text_column, TRUE);
-  gtk_widget_set_valign(text_column, GTK_ALIGN_START);
+  GtkWidget* text_column = MakeHeaderText();
   g_window.heading = MakeLabel(content.heading, "dazzle_updater-heading");
   g_window.detail = MakeLabel(content.detail, "dazzle_updater-detail");
   CapLabelWidth(g_window.heading, kAvailableTextWidth);
@@ -861,46 +874,37 @@ GtkWidget* MakeAvailableBody(const UiContent& content) {
 
   if (!content.notes_markdown.empty()) {
     GtkWidget* notes = MakeNotesBox(content);
-    gtk_widget_set_margin_top(notes, kGap);
     gtk_box_append(GTK_BOX(root), notes);
   } else if (!content.notes_link_label.empty()) {
     // No notes, but a page that has them: one link, nothing to scroll.
     GtkWidget* link = gtk_link_button_new_with_label(content.notes_url.c_str(),
                                                      content.notes_link_label.c_str());
     gtk_widget_set_halign(link, GTK_ALIGN_START);
-    gtk_widget_set_margin_top(link, kGap);
-    gtk_box_append(GTK_BOX(root), link);
+    gtk_box_append(GTK_BOX(text_column), link);
   }
 
   if (content.checkbox.visible) {
     GtkWidget* option = MakeCheckbox(content.checkbox);
-    gtk_widget_set_margin_top(option, kGap);
     gtk_box_append(GTK_BOX(root), option);
   }
 
   GtkWidget* buttons = MakeButtons(content);
-  gtk_widget_set_margin_top(buttons, kGap);
   gtk_box_append(GTK_BOX(root), buttons);
   return root;
 }
 
 /// The UpdateStatusWindow: the icon, one line of text or a progress bar, the state's
 /// buttons, and the progress's own status text on the buttons' line.
-GtkWidget* MakeStatusBody(const UiContent& content) {
-  GtkWidget* root = gtk_box_new(GTK_ORIENTATION_VERTICAL, kGap);
-  gtk_widget_set_size_request(root, kStatusWidth, -1);
-  gtk_widget_set_margin_start(root, kMargin);
-  gtk_widget_set_margin_end(root, kMargin);
-  gtk_widget_set_margin_top(root, kMargin);
-  gtk_widget_set_margin_bottom(root, kMargin);
+GtkWidget* MakeStatusBody(const UiContent& content, int footer_height) {
+  GtkWidget* root = MakeContentBox(kStatusWidth);
 
   GtkWidget* body_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kIconGap);
   gtk_box_append(GTK_BOX(body_row), MakeIcon());
-  GtkWidget* text_column = gtk_box_new(GTK_ORIENTATION_VERTICAL, kTextGap);
-  gtk_widget_set_hexpand(text_column, TRUE);
-  gtk_widget_set_valign(text_column, GTK_ALIGN_CENTER);
+  GtkWidget* text_column = MakeHeaderText();
   g_window.heading = MakeLabel(content.heading, "dazzle_updater-heading");
-  CapLabelWidth(g_window.heading, kStatusTextWidth);
+  // The expanding column owns the width. A bold heading's natural width
+  // can change when the theme is applied, moving the whole dialog sideways.
+  gtk_label_set_max_width_chars(GTK_LABEL(g_window.heading), 1);
   gtk_box_append(GTK_BOX(text_column), g_window.heading);
   if (content.progress.visible) {
     g_window.progress = gtk_progress_bar_new();
@@ -912,10 +916,19 @@ GtkWidget* MakeStatusBody(const UiContent& content) {
     CapLabelWidth(g_window.detail, kStatusTextWidth);
     gtk_box_append(GTK_BOX(text_column), g_window.detail);
   }
+  if (!content.error_message.empty()) {
+    // Keep the diagnostic selectable and the action row at the bottom.
+    GtkWidget* message = MakeLabel(content.error_message, "dazzle_updater-status");
+    gtk_widget_add_css_class(message, "monospace");
+    gtk_label_set_wrap_mode(GTK_LABEL(message), PANGO_WRAP_WORD_CHAR);
+    CapLabelWidth(message, kStatusTextWidth);
+    gtk_box_append(GTK_BOX(text_column), message);
+  }
   gtk_box_append(GTK_BOX(body_row), text_column);
   gtk_box_append(GTK_BOX(root), body_row);
 
-  GtkWidget* footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGap);
+  GtkWidget* footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kGroupGap);
+  gtk_widget_set_size_request(footer, -1, std::max(30, footer_height));
   g_window.status = MakeLabel(content.progress.status_text, "dazzle_updater-status");
   gtk_label_set_wrap(GTK_LABEL(g_window.status), FALSE);
   gtk_label_set_selectable(GTK_LABEL(g_window.status), FALSE);
@@ -925,36 +938,22 @@ GtkWidget* MakeStatusBody(const UiContent& content) {
   gtk_box_append(GTK_BOX(footer), MakeButtons(content));
   gtk_box_append(GTK_BOX(root), footer);
 
-  if (content.error_message.empty()) {
-    return root;
-  }
-  // The raw message goes under the footer, in the small monospace the spec asks for, so
-  // a user can copy it into a bug report.
-  GtkWidget* message = MakeLabel(content.error_message, "dazzle_updater-status");
-  gtk_widget_add_css_class(message, "monospace");
-  CapLabelWidth(message, kStatusBodyWidth);
-  gtk_box_append(GTK_BOX(root), message);
   return root;
 }
 
 /// The UpdatePermissionWindow: the one-time question, its check box and its two answers.
 GtkWidget* MakePermissionBody(const UiContent& content) {
-  GtkWidget* root = gtk_box_new(GTK_ORIENTATION_VERTICAL, kGap);
-  gtk_widget_set_size_request(root, kPermissionWidth, -1);
-  gtk_widget_set_margin_start(root, kMargin);
-  gtk_widget_set_margin_end(root, kMargin);
-  gtk_widget_set_margin_top(root, kMargin);
-  gtk_widget_set_margin_bottom(root, kMargin);
+  GtkWidget* root = MakeContentBox(kPermissionWidth);
 
-  GtkWidget* title_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+  GtkWidget* title_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, kIconGap);
   gtk_box_append(GTK_BOX(title_row), MakeIcon());
-  GtkWidget* text_column = gtk_box_new(GTK_ORIENTATION_VERTICAL, kTextGap);
-  gtk_widget_set_hexpand(text_column, TRUE);
-  gtk_widget_set_valign(text_column, GTK_ALIGN_CENTER);
+  GtkWidget* text_column = MakeHeaderText();
   g_window.heading = MakeLabel(content.heading, "dazzle_updater-heading");
   g_window.detail = MakeLabel(content.detail, "dazzle_updater-detail");
-  CapLabelWidth(g_window.heading, kPermissionTextWidth);
-  CapLabelWidth(g_window.detail, kPermissionTextWidth);
+  // The fixed-width prompt owns both line lengths. A locale-dependent
+  // natural character width must not widen the window before wrapping.
+  gtk_label_set_max_width_chars(GTK_LABEL(g_window.heading), 1);
+  gtk_label_set_max_width_chars(GTK_LABEL(g_window.detail), 1);
   gtk_box_append(GTK_BOX(text_column), g_window.heading);
   gtk_box_append(GTK_BOX(text_column), g_window.detail);
   gtk_box_append(GTK_BOX(title_row), text_column);
@@ -1028,8 +1027,8 @@ void FocusDefaultButton() {
 }
 
 /// Asks a fixed window for its size once more, a moment after its content changed. A fixed
-/// window is as tall as its content, and new content may be taller (an error with its
-/// message under the buttons); but when the content changes right after the window was
+/// window is as tall as its content, and new content may be taller (an error with a
+/// diagnostic message); but when the content changes right after the window was
 /// presented — a check that fails at once turns Checking into Error — the display server's
 /// answer to the first size arrives after the second request and wins, and the message is
 /// clipped. Asking again once that answer is in settles on the content's own height.
@@ -1052,7 +1051,7 @@ void ResizeAgainSoon() {
 
 /// The content widget for `content`'s window kind. The window it will be put into must
 /// already be g_window.window: the default button registers itself on it as it is built.
-GtkWidget* BuildBody(const UiContent& content) {
+GtkWidget* BuildBody(const UiContent& content, int footer_height = 0) {
   switch (content.window) {
     case UiWindow::kUpdateAvailable:
       return MakeAvailableBody(content);
@@ -1062,17 +1061,23 @@ GtkWidget* BuildBody(const UiContent& content) {
     case UiWindow::kNone:
       break;
   }
-  return MakeStatusBody(content);
+  return MakeStatusBody(content, footer_height);
 }
 
 #ifdef GDK_WINDOWING_WAYLAND
 /// Omarchy's floating workspace applies its default size even to transient windows.
-/// Mark the status dialog for the initial map only. Keep GTK's transient parent
+/// Mark the dialog for the initial map only. Keep GTK's transient parent
 /// for lifetime tracking, but only tell Hyprland about it once the modal hint
 /// is gone. Otherwise it dims the host while the first frame is being drawn.
-void PrepareOmarchyStatusWindow(GtkWidget* window) {
+void PrepareOmarchyWindow(GtkWidget* window) {
   if (!OmarchyActive() || !GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(window))) {
     return;
+  }
+  // Ask Hyprland to honor GTK's natural size on the first configure, then
+  // restore interactive resizing once the initial map is complete.
+  const gboolean resizable = gtk_window_get_resizable(GTK_WINDOW(window));
+  if (resizable) {
+    gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
   }
   gtk_widget_realize(window);
   GdkToplevel* toplevel = GDK_TOPLEVEL(gtk_native_get_surface(GTK_NATIVE(window)));
@@ -1081,7 +1086,7 @@ void PrepareOmarchyStatusWindow(GtkWidget* window) {
   // Ticks precede layout. Wait until the compositor has mapped the first frame.
   gtk_widget_add_tick_callback(
       window,
-      [](GtkWidget* widget, GdkFrameClock*, gpointer) -> gboolean {
+      [](GtkWidget* widget, GdkFrameClock*, gpointer data) -> gboolean {
         if (gtk_widget_get_width(widget) == 0) {
           return G_SOURCE_CONTINUE;
         }
@@ -1090,9 +1095,12 @@ void PrepareOmarchyStatusWindow(GtkWidget* window) {
         if (GtkWindow* parent = gtk_window_get_transient_for(GTK_WINDOW(widget))) {
           gdk_toplevel_set_transient_for(dialog, gtk_native_get_surface(GTK_NATIVE(parent)));
         }
+        if (GPOINTER_TO_INT(data)) {
+          gtk_window_set_resizable(GTK_WINDOW(widget), TRUE);
+        }
         return G_SOURCE_REMOVE;
       },
-      nullptr, nullptr);
+      GINT_TO_POINTER(resizable), nullptr);
 }
 #endif
 
@@ -1116,11 +1124,17 @@ void DrawOnMain(const UiContent& content) {
     g_source_remove(g_window.pulse_source);
     g_window.pulse_source = 0;
   }
+  // The button row height depends on the theme and the label's font. Keep
+  // its actual allocation when installation removes the buttons.
+  int footer_height = 0;
+  if (same_window && content.state == UiState::kInstalling && g_window.status != nullptr) {
+    footer_height = gtk_widget_get_height(gtk_widget_get_parent(g_window.status));
+  }
   ForgetWidgets();
 
   if (same_window) {
     gtk_window_set_default_widget(GTK_WINDOW(g_window.window), nullptr);
-    GtkWidget* body = BuildBody(content);
+    GtkWidget* body = BuildBody(content, footer_height);
     gtk_window_set_child(GTK_WINDOW(g_window.window), body);
     gtk_window_set_title(GTK_WINDOW(g_window.window), content.window_title.c_str());
     g_window.state = content.state;
@@ -1191,8 +1205,8 @@ void DrawOnMain(const UiContent& content) {
   g_window.state = content.state;
   gtk_window_set_child(GTK_WINDOW(window), BuildBody(content));
 #ifdef GDK_WINDOWING_WAYLAND
-  if (content.window == UiWindow::kUpdateStatus) {
-    PrepareOmarchyStatusWindow(window);
+  if (content.window == UiWindow::kUpdateStatus || content.resizable) {
+    PrepareOmarchyWindow(window);
   }
 #endif
   gtk_window_present(GTK_WINDOW(window));

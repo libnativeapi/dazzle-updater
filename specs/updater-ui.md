@@ -284,9 +284,8 @@ Error 状态的说明按 Updater 的 `GetErrorCode()`（见 [updater.md](updater
 | `invalid-channel` / `invalid-distribution` | 更新渠道或分发平台配置无效。请联系开发者。 |
 | 其它 | 发生了未知错误。请稍后再试。 |
 
-`permission` 与 `app-location` 的文案目前是按 macOS 写的（"系统设置 → 隐私与安全性 → App 管理"、
-移到"应用程序"文件夹），Linux 与 Windows 的同类失败也会显示它——这是已知的粗糙处，两份文案要等
-平台各自的失败方式定下来再分。Linux 今天只会用到 `permission`（应用目录的父目录不可写）。
+表中 `permission` 与 `app-location` 的系统设置和“应用程序”文件夹提示仅适用于 macOS。
+Windows 和 Linux 分别提示使用有权写入安装目录的账户重试，或从可写的非临时安装目录运行应用。
 
 ## 退出应用
 
@@ -324,15 +323,20 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
 
 ## 外观
 
-- macOS 的三个窗口沿用 Sparkle 2.x 的布局。窗口是标准 `NSWindow`，窗口内全部是 AppKit 自己的控件
-  （`NSButton` 操作按钮、small 尺寸的勾选框、bar 风格的 `NSProgressIndicator`、`NSBox` 包着只读
-  `NSTextView`），字体、颜色、尺寸默认取系统值。仅在指定主题色时自绘进度条（见“主题色”）。
-  Sparkle 用 Auto Layout 排版，
-  这里按同样的常量手工排在**对齐矩形**（Auto Layout 约束的就是对齐矩形）上，于是 Sparkle 某条约束里
-  的数字在这里含义不变（`platform/macos/updater_ui_backend_macos.mm`）。原型 `prototype/` 里的 macOS
-  自绘 token 不再约束 macOS 实现，只作设计参考。
+- **三端共同布局**。以标题栏下的内容区左上角为原点，macOS 用 pt，Windows 用 DIP，
+  GTK 用逻辑像素。几何常量集中在 `src/foundation/updater_ui_layout.h`。
+  - 以应用图标的可见区域约 52 × 52 为准。图标左边缘与更新说明框、下载量和左侧操作按钮
+    对齐，距左侧 20，距顶部 8（Omarchy 无 GTK 标题栏时为 12）。标题从 x = 84 开始，
+    与图标相距 12，首行字形起点固定在图标上沿下方约 8，让标题与说明或进度条整体靠近图标中心。
+    按平台补偿标准图标透明边和字体行首留白，
+    自定义图标、字体和像素取整可能造成少量视觉差异。换行和诊断信息只向下扩展。
+  - 操作按钮最小宽度为 72，长文案按原生内边距和文字宽度扩展。相邻按钮各自定宽。
+  - 标题、说明、诊断信息或进度条按 8 的间距纵向排列。标题区至少与图标等高。
+    标题区、更新说明框、复选框和操作行之间各留 12。隐藏的行不留额外间距。
+    安装期间隐藏操作按钮，保留操作行高度。右边距和底边距为 20。
+- macOS 窗口使用标准 `NSWindow` 和 AppKit 原生控件。手工布局按控件的对齐矩形计算，
+  图标画布包含遮罩与阴影的空间。仅在指定主题色时自绘进度条（见“主题色”）。
   - macOS 26 起三个窗口的操作按钮统一使用 `NSControlSizeLarge`，更早的系统使用常规尺寸。
-    各操作按钮按自身文案和 AppKit 的原生内边距确定宽度，不额外设置最小宽度或强制等宽。
     用 macOS 26 或更新的 SDK 构建时，在 macOS 26 及以上系统中，操作按钮使用 AppKit 的
     Liquid Glass 样式（`NSBezelStyleGlass`）。默认操作突出显示并跟随主题色，其余操作保持中性。
     旧系统或旧 SDK 保留标准圆角按钮。勾选框和更新说明链接保持原有样式。
@@ -344,21 +348,15 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
   - **UpdateAvailableWindow** = `Sparkle/SUUpdateAlert.xib`：`Titled | Closable | Miniaturizable |
     Resizable`，标题栏透明、标题隐藏（留给窗口列表与无障碍）、可按背景拖动；内容 532 × 370，最小
     462 × 150。按钮行较宽时，按按钮实测宽度、间距和两侧边距提高最小宽度，避免缩放时重叠。
-    一个竖向 stack（默认间距 8，标题行之后与说明框之后各 12）：标题行 64 高——图标 64 在
-    左边 20 处，标题与说明组成的块以图标为中心垂直居中、从 92 起、右边距 20、两行相距 8；说明框左右
-    各 20，吃掉其余高度且不低于 200；勾选框一行紧贴左边距 20；按钮行：跳过此版本靠左、另两个靠右、
-    底边距 20、右侧按钮相距 12。
-    没有说明时不画说明框，窗口按各行的高度收紧。
-  - **UpdateStatusWindow** = `Sparkle/SUStatusController.m`：`Titled | Closable`，内容 400 宽、
-    107 高（最小 213 × 107）；图标在 (20, 4)；标题（粗体）与其下 8 pt 的进度条组成的块以图标为中心
-    垂直居中、左边线 92、右边距 20；按钮在该块下 8 pt、距底与距右各 20。
-    状态文字与按钮**同一条基线**、从 92 起、与按钮至少相距 25。
-  - **UpdatePermissionWindow** 使用与状态窗口相同的 `Titled | Closable` 标题栏，显示“软件更新”。
-    内容沿用 `Sparkle/SUUpdatePermissionPrompt.xib` 的布局，宽 437，行间距为 0。
-    提问行——图标在 (23, 18)，问题距顶 20、13 pt 粗体，
-    说明在其下 8 pt、11 pt、不低于 34 高，两者从 106 起到右边距 20；勾选框行——勾选框上方 6 pt、
-    从 106 起；回答行——按钮上方 15 pt、下方 20 pt，"自动检查"靠右边距 20，"不检查"在其左 14 pt。
-    dazzle updater 不收集匿名系统信息，Sparkle 那两行不画。
+    标题行至少 52 高，标题和说明相距 8，标题行与说明框相距 12。说明框左右各留 20，
+    占用其余高度且不低于 200。勾选框与说明框相距 12。按钮行中跳过此版本靠左，
+    其余按钮靠右，间距 12。无更新说明时按实际行高收紧。
+  - **UpdateStatusWindow** 使用 `Titled | Closable`，内容宽 400。标题下 8 pt 放进度条或说明。
+    标题区下方 12 pt 放按钮行。下载量与按钮共享基线，从 20 起，与按钮至少相距 25。
+    总大小未知且首帧为零字节时也为下载量预留位置。复用窗口时同步标题和关闭按钮的可用性。
+  - **UpdatePermissionWindow** 使用与状态窗口相同的标题栏，显示“软件更新”。宽 437。
+    说明在问题下 8 pt。勾选框和操作行上方各留 12 pt，
+    “自动检查”靠右，“不检查”在其左 12 pt。
   - **更新说明** = `Sparkle/SUTextViewReleaseNotesView.m`（Sparkle 用 `NSTextView` 显示 Markdown
     说明的那条路径；不用 WebView）：macOS 12 起由 Foundation 解析 Markdown
     （`-initWithMarkdownString:`），再按它留下的 presentation intent 排版——正文系统字体 13 pt，
@@ -395,8 +393,10 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
       `PostMessageW` 投递到消息窗口，在宿主已有的消息循环上执行。示例无需定时刷新，也无需
       传入 DispatcherQueue 或跨 C ABI 的 COM 对象句柄。连续等待中的绘制只保留最新一份，
       关闭、退出等动作按队列顺序保留。
-    - **尺寸按内容区给**（`AppWindow.ResizeClient` + 每显示器 DPI 缩放），高度按内容实测
-      （Update 窗口有更新说明时为 370，可调整大小）。`ResizeClient` 会在请求值上**再加一个系统标题栏**，
+    - **尺寸按内容区给**（`AppWindow.ResizeClient` + 每显示器 DPI 缩放），高度按内容实测。
+      有更新说明时，内容高度至少为 370，另计 32 DIP 标题栏。按最小宽度下的标题、
+      可见的复选框、操作行及至少 200 DIP 的说明框计算所需高度。最小宽度取 462 DIP
+      和按钮行加左右边距的较大值。`ResizeClient` 会在请求值上**再加一个系统标题栏**，
       即使内容已经延伸进标题栏，所以按第一次得到的客户区校正一次。
       三个窗口共用 32 DIP 高的可拖动标题栏和系统关闭按钮。
     - 关闭按钮经 `AppWindow.Closing` 取消后报给状态机（Installing 时不报，窗口关不掉）；Esc 同关闭，
@@ -411,8 +411,10 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
   都由 GTK 和当前主题给出，dazzle updater 只给尺寸和间距：
   - UpdateAvailableWindow：默认 532 × 370，最小 462 × 150，可调整大小；更新说明区域最小高 200 pt、
     6 px 圆角与 1 px 描边（一条 GTK CSS）。
-  - UpdateStatusWindow：宽 400，高按内容（图标 64 + 文字/进度条 + 按钮行 ≈ 150），固定大小。
-  - UpdatePermissionWindow：宽 437，高按内容。
+  - UpdateStatusWindow：宽 400，高度由标题区、操作行和边距共同确定，固定大小。
+  - UpdatePermissionWindow：宽 437，高按内容。固定窗口的宽度包含左右边距，按钮行可撑宽窗口。
+  - 状态窗口的诊断信息与正文左对齐，排在操作行上方。Omarchy 首次映射更新说明窗口时先使用 GTK 自然尺寸，
+    映射完成后恢复可调整大小，避免首次显示出现两次换行。
   - 除 Omarchy 外，标题栏使用 GTK 的客户端装饰。状态窗口和询问窗口显示标题，Available 的标题
     只留给窗口列表。询问窗口的关闭按钮跟随桌面布局，桌面未配置关闭按钮时在右侧补上。
   - 强调色与按钮风格默认取主题：默认按钮加 `suggested-action`、同时**把键盘焦点给它**
@@ -436,14 +438,14 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
     自己的控件库来画**（`/usr/share/omarchy/shell`：`Commons/Style.qml`、`Ui/Button.qml`、
     `Ui/Toggle.qml`、`Ui/ToggleSwitch.qml`，以及 `shell.toml` 的 `[controls]`）：
     - 字体：全部用 fontconfig 的 `monospace` 别名（Omarchy 的字体设置写的就是它）、12 px 基准；
-      标题行 16 px 粗体、`bright_foreground`，说明 12 px，状态文字 11 px、`dark_foreground`。
+      标题行 14 px 粗体、`bright_foreground`，说明 12 px，状态文字 11 px、`dark_foreground`。
     - 控件状态：静止是前景色 4% 的填充加 1 px、40% 的描边；悬停与键盘焦点 8% / 25%；按下 22%；
       "选中"（默认按钮）是 18% 填充、文字为 `accent` 粗体。没有焦点环，焦点就是控件自己的
       填充与描边。按钮高 28 px（内容 14 + 上下各 6 的内边距 + 1 px 边）、左右内边距 10 px。
     - 圆角跟随 Hyprland 的 `decoration:rounding`（`hyprctl getoption`，每个进程问一次，拿不到按 0），
       标准 Omarchy 是 0，即直角。
     - 布尔选项不是勾选框：Omarchy 的控件库里没有勾选框，用的是 **Toggle 行**——整行是一个控件
-      （同样的填充与描边，上下内边距 16 px），标签 13 px 粗体靠左，右端一个 42 × 22 的开关
+      （同样的填充与描边，上下内边距 16 px），标签 12 px 粗体靠左，右端一个 42 × 22 的开关
       （`GtkSwitch`）：未选中是 4% 填充、40% 描边、16 px 的旋钮取前景色变暗 1.25 倍；选中是
       18% 填充、无描边、旋钮取前景色；圆角大于 0 时是胶囊，否则是方的；点行内任意处都能切换。
     - 更新说明框用 `dark_background`、同一种描边；链接、进度条用 `accent`，文本选区用 `selection`。

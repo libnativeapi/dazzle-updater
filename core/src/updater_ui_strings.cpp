@@ -2,6 +2,7 @@
 
 #include <cctype>
 
+#include "foundation/system.h"
 #include "foundation/updater_ui_preferences.h"
 
 namespace dazzle_updater {
@@ -16,7 +17,7 @@ const UiStrings kEnglish = {
     /* app_update */ "{0} Update",
     /* checking */ "Checking for updates…",
     /* available_title */ "A new version of {0} is available!",
-    /* available_detail */ "{0} {1} is now available—you have {2}.",
+    /* available_detail */ "Version {1} is available. You have {2}.",
     /* view_release_notes */ "View Release Notes",
     /* downloading */ "Downloading update…",
     /* downloaded_of */ "{0} of {1}",
@@ -64,10 +65,10 @@ const UiStrings kEnglish = {
     "The update channel or distribution configuration is invalid. Contact the developer.",
     /* error_other */ "An unknown error occurred. Try again later.",
     /* skip */ "Skip This Version",
-    /* automatic_downloads */ "Automatically download and install updates in the future",
-    /* downloaded_title */ "A new version of {0} is ready to install!",
+    /* automatic_downloads */ "Automatically download and install future updates",
+    /* downloaded_title */ "{0} is ready to update",
     /* downloaded_detail */
-    "{0} {1} has been downloaded. Would you like to install it and relaunch {0} now?",
+    "Version {1} downloaded. Install and relaunch {0}?",
     /* permission_title */ "Check for updates automatically?",
     /* permission_detail */
     "{0} can check for new versions automatically. You can always check for updates manually from "
@@ -165,16 +166,35 @@ bool IsSimplifiedChinese(const std::string& tag) {
 }  // namespace
 
 const UiStrings& UiStringsFor(const std::vector<std::string>& preferred_languages) {
+  // App Management and the Applications folder are specific to macOS.
+  static const UiStrings english = [] {
+    UiStrings strings = kEnglish;
+    if (SystemName() != "macos") {
+      strings.error_permission = "You don’t have permission to replace {0}. Try again with an "
+                                 "account that can write to the installation folder.";
+      strings.error_app_location = "Run {0} from a permanent, writable installation folder and "
+                                   "try again.";
+    }
+    return strings;
+  }();
+  static const UiStrings chinese = [] {
+    UiStrings strings = kSimplifiedChinese;
+    if (SystemName() != "macos") {
+      strings.error_permission = "没有权限替换 {0}。请使用有权写入安装目录的账户重试。";
+      strings.error_app_location = "请从可写的非临时安装目录运行 {0}，然后重试。";
+    }
+    return strings;
+  }();
   for (const std::string& language : preferred_languages) {
     if (IsSimplifiedChinese(language)) {
-      return kSimplifiedChinese;
+      return chinese;
     }
     const std::string lower = ToLower(language);
     if (lower.compare(0, 2, "en") == 0) {
-      return kEnglish;
+      return english;
     }
   }
-  return kEnglish;
+  return english;
 }
 
 const UiStrings& GetUiStrings() {

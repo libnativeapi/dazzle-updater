@@ -1,4 +1,5 @@
 #include "../../foundation/updater_ui_backend.h"
+#include "../../foundation/updater_ui_layout.h"
 #include "../../markdown/markdown.h"
 #include "../../updater_ui_color.h"
 #include "../../updater_ui_state.h"
@@ -9,17 +10,9 @@
 #include <cmath>
 #include <string>
 
-// UpdaterUI's windows on macOS: two NSWindows and the one-time question, built from
-// AppKit's own controls and laid out exactly as Sparkle 2.x lays out its windows
-// (../../specs/updater-ui.md, "外观"): SUUpdateAlert.xib for the update window,
-// SUStatusController.m for the status window, SUUpdatePermissionPrompt.xib for the
-// question. AppKit draws the controls. Only an explicit accent opts the progress bar
-// into custom drawing, since NSProgressIndicator has no per-control colour.
-//
-// Sparkle lays its windows out with Auto Layout. The same metrics are applied here by
-// hand, on alignment rectangles (what Auto Layout constrains), so a constant from one of
-// Sparkle's constraints — "the buttons' bottom is 20 from the window's" — means the same
-// thing in this file.
+// UpdaterUI's windows use AppKit alignment rectangles. The icon and first
+// line share one origin across all window kinds. Additional lines grow down.
+// Only an explicit accent opts the progress bar into custom drawing.
 //
 // Every method of the backend is called from any thread — the state machine runs on its
 // worker — and does its work on the main thread, which is the only thread AppKit allows:
@@ -42,23 +35,19 @@ using dazzle_updater::internal::UiProgress;
 using dazzle_updater::internal::UiState;
 using dazzle_updater::internal::UiWindow;
 
-// --- metrics: Sparkle's constraints, by file ---------------------------------------------
+using namespace dazzle_updater::internal::ui_layout;
 
-// Shared by the three windows.
-constexpr CGFloat kMargin = 20;        // the standard 20 pt to the window's edges
-constexpr CGFloat kIconSize = 64;      // the application icon
-constexpr CGFloat kIconGap = 8;        // the icon and the text column beside it
-constexpr CGFloat kTextGap = 8;        // a heading and the line under it
-constexpr CGFloat kButtonGap = 12;     // between two buttons
+constexpr CGFloat kHeadingLeft = kMargin + kIconSize + kIconGap;
+// The macOS icon canvas includes the macOS mask and shadow.
+constexpr CGFloat kIconInset = kIconSize / 8.0;
+constexpr CGFloat kIconCanvas = kIconSize + 2 * kIconInset;
+constexpr CGFloat kHeadingTop = kTopPadding + kHeadingOffset - 2;  // first-line font leading
+constexpr CGFloat kButtonGap = 12;
 
-// SUUpdateAlert.xib: a vertical NSStackView (8 pt apart, 12 after the title row and after
-// the notes box) holding the title row, the notes box, the check box row and the buttons.
 constexpr CGFloat kAvailableWidth = 532;
 constexpr CGFloat kAvailableHeight = 370;
 constexpr CGFloat kAvailableMinWidth = 462;
 constexpr CGFloat kAvailableMinHeight = 150;
-constexpr CGFloat kStackGap = 8;
-constexpr CGFloat kGroupGap = 12;      // SUUpdateAlertGroupElementSpacing
 constexpr CGFloat kNotesMinHeight = 200;
 constexpr CGFloat kNotesRadius = 6;
 constexpr CGFloat kNotesBorder = 1;
@@ -66,20 +55,10 @@ constexpr CGFloat kNotesBorder = 1;
 // SUStatusController.m.
 constexpr CGFloat kStatusWidth = 400;
 constexpr CGFloat kStatusMinHeight = 107;
-constexpr CGFloat kStatusIconTop = 4;
-constexpr CGFloat kStatusButtonGap = 8;          // the button under the title block
 constexpr CGFloat kStatusTextGap = 25;           // the status text and the button
 
 // SUUpdatePermissionPrompt.xib: a stack with no spacing; each row carries its own.
 constexpr CGFloat kPermissionWidth = 437;
-constexpr CGFloat kPermissionIconLeft = 23;
-constexpr CGFloat kPermissionIconTop = 18;
-constexpr CGFloat kPermissionTextLeft = 106;     // icon trailing + 19
-constexpr CGFloat kPermissionTextTop = 20;
-constexpr CGFloat kPermissionDetailMinHeight = 34;
-constexpr CGFloat kPermissionCheckboxTop = 6;
-constexpr CGFloat kPermissionButtonsTop = 15;
-constexpr CGFloat kPermissionButtonGap = 14;
 
 // The release notes, as SUTextViewReleaseNotesView draws Markdown in an NSTextView.
 constexpr CGFloat kNotesInsetX = 4;
@@ -335,7 +314,7 @@ NSImageView* MakeAppIcon() {
   if (image == nil) {
     image = [NSImage imageNamed:NSImageNameApplicationIcon];
   }
-  NSImageView* view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, kIconSize, kIconSize)];
+  NSImageView* view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, kIconCanvas, kIconCanvas)];
   view.image = image;
   view.imageScaling = NSImageScaleProportionallyUpOrDown;
   return view;
@@ -351,6 +330,9 @@ NSButton* MakePushButton(const UiButton& button, id target) {
     view.keyEquivalent = @"\r";
   }
   [view sizeToFit];
+  NSRect bounds = [view alignmentRectForFrame:view.frame];
+  bounds.size.width = MAX(bounds.size.width, kButtonMinWidth);
+  view.frame = [view frameForAlignmentRect:bounds];
   return view;
 }
 
@@ -733,17 +715,15 @@ NSView* MakeNotesBox(const UiContent& content, id target) {
 
 /// The heading, the small line under it and (ours) the error message, stacked at `x`,
 /// `y` inside `width`; returns their total height and hands back the labels an update in
-/// place would touch. `measure_only` lays nothing out.
+/// place would touch.
 CGFloat PlaceHeading(NSView* root, const UiContent& content, CGFloat x, CGFloat y, CGFloat width,
                      NSAutoresizingMaskOptions mask, NSTextField** heading_out,
                      NSTextField** detail_out) {
   NSTextField* heading = MakeLabel(ToNSString(content.heading), HeadingFont(), TextColor(), true);
   const CGFloat heading_height = TextHeight(heading, width);
   CGFloat height = heading_height;
-  if (root != nil) {
-    PlaceAligned(heading, NSMakeRect(x, y, width, heading_height), mask);
-    [root addSubview:heading];
-  }
+  PlaceAligned(heading, NSMakeRect(x, y, width, heading_height), mask);
+  [root addSubview:heading];
   if (heading_out != nullptr) {
     *heading_out = heading;
   }
@@ -753,10 +733,8 @@ CGFloat PlaceHeading(NSView* root, const UiContent& content, CGFloat x, CGFloat 
   if (!content.detail.empty()) {
     NSTextField* detail = MakeLabel(ToNSString(content.detail), DetailFont(), TextColor(), true);
     const CGFloat detail_height = TextHeight(detail, width);
-    if (root != nil) {
-      PlaceAligned(detail, NSMakeRect(x, y + height + kTextGap, width, detail_height), mask);
-      [root addSubview:detail];
-    }
+    PlaceAligned(detail, NSMakeRect(x, y + height + kTextGap, width, detail_height), mask);
+    [root addSubview:detail];
     if (detail_out != nullptr) {
       *detail_out = detail;
     }
@@ -769,17 +747,11 @@ CGFloat PlaceHeading(NSView* root, const UiContent& content, CGFloat x, CGFloat 
                                      [NSColor secondaryLabelColor], true);
     message.selectable = YES;
     const CGFloat message_height = TextHeight(message, width);
-    if (root != nil) {
-      PlaceAligned(message, NSMakeRect(x, y + height + kTextGap, width, message_height), mask);
-      [root addSubview:message];
-    }
+    PlaceAligned(message, NSMakeRect(x, y + height + kTextGap, width, message_height), mask);
+    [root addSubview:message];
     height += kTextGap + message_height;
   }
   return height;
-}
-
-CGFloat MeasureHeading(const UiContent& content, CGFloat width) {
-  return PlaceHeading(nil, content, 0, 0, width, 0, nullptr, nullptr);
 }
 
 NSArray<NSButton*>* MakeButtons(const UiContent& content) {
@@ -831,8 +803,15 @@ CGFloat ButtonsHeight(NSArray<NSButton*>* buttons) {
   return height;
 }
 
-/// The UpdateAvailableWindow, SUUpdateAlert.xib's stack: the title row (icon and the
-/// two lines centred on it), 12, the notes box, 12, the check box row, 8, the buttons —
+void PlaceAppIcon(NSView* root) {
+  NSImageView* icon = MakeAppIcon();
+  PlaceAligned(icon, NSMakeRect(kMargin - kIconInset, kTopPadding - kIconInset,
+                                kIconCanvas, kIconCanvas),
+               NSViewMaxXMargin | NSViewMaxYMargin);
+  [root addSubview:icon];
+}
+
+/// Update details, optional notes and checkbox, then the buttons —
 /// Skip This Version on the left, the two others on the right. With notes the window
 /// is 532 × 370 and resizes, the box taking what the rows around it leave (never under
 /// 200). Without notes the window is as tall as its rows.
@@ -849,36 +828,25 @@ NSView* MakeAvailableView(const UiContent& content, NSSize* size_out, NSSize* mi
   }
   minimum->width = MAX(kAvailableMinWidth, ceil(row_width));
   const CGFloat width = MAX(kAvailableWidth, minimum->width);
-  const CGFloat text_x = kMargin + kIconSize + kIconGap;
+  const CGFloat text_x = kHeadingLeft;
   const CGFloat text_width = width - text_x - kMargin;
 
   DazzleUpdaterFlippedView* root =
       [[DazzleUpdaterFlippedView alloc] initWithFrame:NSMakeRect(0, 0, width, kAvailableHeight)];
 
-  // The title row: 64 tall, the text block centred on the icon.
-  const CGFloat text_height = MeasureHeading(content, text_width);
-  const CGFloat row_height = MAX(kIconSize, text_height);
-  NSImageView* icon = MakeAppIcon();
-  PlaceAligned(icon, NSMakeRect(kMargin, (row_height - kIconSize) / 2, kIconSize, kIconSize),
-               NSViewMaxXMargin | NSViewMaxYMargin);
-  [root addSubview:icon];
-  PlaceHeading(root, content, text_x, (row_height - text_height) / 2, text_width,
-               NSViewWidthSizable | NSViewMaxYMargin, nullptr, nullptr);
-  CGFloat y = row_height + kGroupGap;
+  PlaceAppIcon(root);
+  const CGFloat text_height = PlaceHeading(root, content, text_x, kHeadingTop, text_width,
+                                           NSViewWidthSizable | NSViewMaxYMargin, nullptr, nullptr);
+  CGFloat y = MAX(kTopPadding + kIconSize, kHeadingTop + text_height);
 
   // The notes box gets the space left by the rows around it.
   const CGFloat buttons_height = ButtonsHeight(buttons);
   NSButton* checkbox = content.checkbox.visible ? MakeCheckbox(content.checkbox, Delegate()) : nil;
   const CGFloat checkbox_height = checkbox != nil ? AlignmentSize(checkbox).height : 0;
-  CGFloat below = 0;  // from the bottom of the notes box to the window's bottom
-  if (checkbox != nil) {
-    below += kGroupGap + checkbox_height + kStackGap;
-  } else {
-    below += kGroupGap;
-  }
-  below += buttons_height + kMargin;
-
   if (!content.notes_markdown.empty()) {
+    y += kGroupGap;
+    const CGFloat below = (checkbox ? kGroupGap + checkbox_height : 0) +
+                          kGroupGap + buttons_height + kMargin;
     const CGFloat notes_height = MAX(kNotesMinHeight, kAvailableHeight - y - below);
     // SUUpdateAlert.xib: the box may shrink to 200 (priority 999), nothing else gives.
     minimum->height = MAX(kAvailableMinHeight, y + kNotesMinHeight + below);
@@ -900,14 +868,12 @@ NSView* MakeAvailableView(const UiContent& content, NSSize* size_out, NSSize* mi
     link.action = @selector(controlPressed:);
     link.tag = kNotesLinkTag;
     [link sizeToFit];
-    y -= kGroupGap - kStackGap;  // a plain row of the stack, 8 under the title
+    y += kTextGap;
     const NSSize size = AlignmentSize(link);
     PlaceAligned(link, NSMakeRect(text_x, y, size.width, size.height),
                  NSViewMaxXMargin | NSViewMaxYMargin);
     [root addSubview:link];
     y += size.height;
-  } else {
-    y -= kGroupGap;  // nothing between the title row and what follows
   }
 
   if (checkbox != nil) {
@@ -916,10 +882,9 @@ NSView* MakeAvailableView(const UiContent& content, NSSize* size_out, NSSize* mi
                  NSViewMaxXMargin | NSViewMinYMargin);
     [root addSubview:checkbox];
     g_checkbox = checkbox;
-    y += checkbox_height + kStackGap;
-  } else {
-    y += kGroupGap;
+    y += checkbox_height;
   }
+  y += kGroupGap;
 
   // Skip This Version sits at the leading edge; the others at the trailing one.
   if ([buttons count] >= 3) {
@@ -941,23 +906,16 @@ NSView* MakeAvailableView(const UiContent& content, NSSize* size_out, NSSize* mi
   return root;
 }
 
-/// The UpdateStatusWindow, SUStatusController's layout: the icon at (20, 4), the title
-/// and the bar 8 under it as one block centred on the icon, the button 8 under that
-/// block and 20 from the bottom and right edges, the status text on the button's
-/// baseline from the text column, at least 25 before the button. 400 wide, 107 tall.
+/// Keep the first line fixed as progress gives way to a message.
 NSView* MakeStatusView(const UiContent& content, NSSize* size_out) {
   const CGFloat width = kStatusWidth;
-  const CGFloat text_x = kMargin + kIconSize + kIconGap;
+  const CGFloat text_x = kHeadingLeft;
   const CGFloat text_width = width - text_x - kMargin;
 
   DazzleUpdaterFlippedView* root =
       [[DazzleUpdaterFlippedView alloc] initWithFrame:NSMakeRect(0, 0, width, kStatusMinHeight)];
 
-  NSImageView* icon = MakeAppIcon();
-  PlaceAligned(icon, NSMakeRect(kMargin, kStatusIconTop, kIconSize, kIconSize),
-               NSViewMaxXMargin | NSViewMaxYMargin);
-  [root addSubview:icon];
-  const CGFloat icon_center = kStatusIconTop + kIconSize / 2;
+  PlaceAppIcon(root);
 
   CGFloat block_bottom = 0;
   if (content.progress.visible) {
@@ -969,39 +927,38 @@ NSView* MakeStatusView(const UiContent& content, NSSize* size_out) {
     const CGFloat progress_height = content.accent_color.empty() ? AlignmentSize(progress).height
                                                                 : progress.fittingSize.height;
     const CGFloat block_height = heading_height + kTextGap + progress_height;
-    const CGFloat block_top = icon_center - block_height / 2;
-    PlaceAligned(heading, NSMakeRect(text_x, block_top, text_width, heading_height),
+    PlaceAligned(heading, NSMakeRect(text_x, kHeadingTop, text_width, heading_height),
                  NSViewWidthSizable | NSViewMaxYMargin);
     [root addSubview:heading];
     PlaceAligned(progress,
-                 NSMakeRect(text_x, block_top + heading_height + kTextGap, text_width, progress_height),
+                 NSMakeRect(text_x, kHeadingTop + heading_height + kTextGap, text_width, progress_height),
                  NSViewWidthSizable | NSViewMaxYMargin);
     [root addSubview:progress];
     g_heading = heading;
     g_progress = progress;
-    block_bottom = block_top + block_height;
+    block_bottom = kHeadingTop + block_height;
   } else {
-    // A message instead of the bar: the same block, centred on the icon the same way.
-    const CGFloat block_height = MeasureHeading(content, text_width);
-    const CGFloat block_top = MAX(kStatusIconTop, icon_center - block_height / 2);
     NSTextField* heading = nil;
     NSTextField* detail = nil;
-    PlaceHeading(root, content, text_x, block_top, text_width,
-                 NSViewWidthSizable | NSViewMaxYMargin, &heading, &detail);
+    const CGFloat block_height = PlaceHeading(root, content, text_x, kHeadingTop, text_width,
+                                             NSViewWidthSizable | NSViewMaxYMargin, &heading, &detail);
     g_heading = heading;
     g_detail = detail;
-    block_bottom = block_top + block_height;
+    block_bottom = kHeadingTop + block_height;
   }
 
   NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
-  const CGFloat buttons_top = block_bottom + kStatusButtonGap;
+  const CGFloat buttons_top = MAX(block_bottom, kTopPadding + kIconSize) + kGroupGap;
   const CGFloat buttons_left = PlaceButtons(buttons, root, width - kMargin, buttons_top, kButtonGap);
-  const CGFloat buttons_height = ButtonsHeight(buttons);
+  // Keep the action row when installation removes the last button.
+  const CGFloat buttons_height = buttons.count ? ButtonsHeight(buttons)
+                                               : AlignmentSize(MakePushButton({"OK"}, nil)).height;
 
-  // The status text shares the button's baseline.
-  g_status = MakeLabel(ToNSString(content.progress.status_text), StatusFont(), TextColor(), false);
-  if (!content.progress.status_text.empty()) {
+  // An unknown-length download starts without text. Measure a line and attach
+  // it now so later ticks only have to change the string.
+  if (content.state == UiState::kDownloading || !content.progress.status_text.empty()) {
+    g_status = MakeLabel(@"0", StatusFont(), TextColor(), false);
     const CGFloat status_height = AlignmentSize(g_status).height;
     CGFloat status_top = buttons_top;
     if ([buttons count] > 0) {
@@ -1009,8 +966,9 @@ NSView* MakeStatusView(const UiContent& content, NSSize* size_out) {
       status_top += first.firstBaselineOffsetFromTop - g_status.firstBaselineOffsetFromTop;
     }
     const CGFloat status_right = [buttons count] > 0 ? buttons_left - kStatusTextGap : width - kMargin;
-    PlaceAligned(g_status, NSMakeRect(text_x, status_top, MAX(0, status_right - text_x), status_height),
+    PlaceAligned(g_status, NSMakeRect(kMargin, status_top, MAX(0, status_right - kMargin), status_height),
                  NSViewWidthSizable | NSViewMinYMargin);
+    g_status.stringValue = ToNSString(content.progress.status_text);
     [root addSubview:g_status];
   }
 
@@ -1020,43 +978,25 @@ NSView* MakeStatusView(const UiContent& content, NSSize* size_out) {
   return root;
 }
 
-/// The UpdatePermissionWindow, SUUpdatePermissionPrompt.xib's stack with no spacing:
-/// the prompt row (icon at (23, 18); the question 20 from the top and the text under it
-/// 8 lower, both from x = 106 to the right margin, the text at least 34 tall), the
-/// check box row (6 above the box), the answer row (15 above the buttons, 20 under
-/// them; Check Automatically at the right margin, Don't Check 14 before it).
+/// The permission question uses the same icon and first line as update and status.
 NSView* MakePermissionView(const UiContent& content, NSSize* size_out) {
   const CGFloat width = kPermissionWidth;
-  const CGFloat text_x = kPermissionTextLeft;
+  const CGFloat text_x = kHeadingLeft;
   const CGFloat text_width = width - text_x - kMargin;
 
   DazzleUpdaterFlippedView* root =
       [[DazzleUpdaterFlippedView alloc] initWithFrame:NSMakeRect(0, 0, width, kStatusMinHeight)];
 
-  NSImageView* icon = MakeAppIcon();
-  PlaceAligned(icon, NSMakeRect(kPermissionIconLeft, kPermissionIconTop, kIconSize, kIconSize),
-               NSViewMaxXMargin | NSViewMaxYMargin);
-  [root addSubview:icon];
+  PlaceAppIcon(root);
 
-  NSTextField* heading = MakeLabel(ToNSString(content.heading), HeadingFont(), TextColor(), true);
-  const CGFloat heading_height = TextHeight(heading, text_width);
-  PlaceAligned(heading, NSMakeRect(text_x, kPermissionTextTop, text_width, heading_height),
-               NSViewWidthSizable | NSViewMaxYMargin);
-  [root addSubview:heading];
-  CGFloat y = kPermissionTextTop + heading_height;
-  if (!content.detail.empty()) {
-    NSTextField* detail = MakeLabel(ToNSString(content.detail), DetailFont(), TextColor(), true);
-    const CGFloat detail_height = MAX(kPermissionDetailMinHeight, TextHeight(detail, text_width));
-    PlaceAligned(detail, NSMakeRect(text_x, y + kTextGap, text_width, detail_height),
-                 NSViewWidthSizable | NSViewMaxYMargin);
-    [root addSubview:detail];
-    y += kTextGap + detail_height;
-  }
+  const CGFloat text_height = PlaceHeading(root, content, text_x, kHeadingTop, text_width,
+                                           NSViewWidthSizable | NSViewMaxYMargin, nullptr, nullptr);
+  CGFloat y = MAX(kTopPadding + kIconSize, kHeadingTop + text_height);
 
   if (content.checkbox.visible) {
     NSButton* checkbox = MakeCheckbox(content.checkbox, Delegate());
     const CGFloat checkbox_height = AlignmentSize(checkbox).height;
-    y += kPermissionCheckboxTop;
+    y += kGroupGap;
     PlaceAligned(checkbox, NSMakeRect(text_x - 1, y, text_width + 1, checkbox_height),
                  NSViewMaxXMargin | NSViewMaxYMargin);
     [root addSubview:checkbox];
@@ -1066,8 +1006,8 @@ NSView* MakePermissionView(const UiContent& content, NSSize* size_out) {
 
   NSArray<NSButton*>* buttons = MakeButtons(content);
   GiveEscapeKey(buttons);
-  y += kPermissionButtonsTop;
-  PlaceButtons(buttons, root, width - kMargin, y, kPermissionButtonGap);
+  y += kGroupGap;
+  PlaceButtons(buttons, root, width - kMargin, y, kButtonGap);
   y += ButtonsHeight(buttons) + kMargin;
 
   size_out->width = width;
@@ -1125,6 +1065,11 @@ void ActivateApplication() {
   }
 }
 
+void SyncWindowControls(NSWindow* window, const UiContent& content) {
+  window.title = ToNSString(content.window_title);
+  [window standardWindowButton:NSWindowCloseButton].enabled = content.closable;
+}
+
 /// Draws `content`; runs on the main thread.
 void DrawOnMain(const UiContent& content) {
   // A command-line tool has no NSApplication until something asks for one; an application
@@ -1135,6 +1080,9 @@ void DrawOnMain(const UiContent& content) {
   const bool same_window =
       have_window && IsUpdateWindow(content.window) && g_window_kind == content.window;
 
+  if (same_window) {
+    SyncWindowControls(g_window, content);
+  }
   if (same_window && g_state == content.state) {
     // The same state again: a progress tick, or the check box. Only the values change, so
     // the window is not rebuilt (spec: 同一窗口内的状态转换只更新窗口内容).
@@ -1205,7 +1153,7 @@ void DrawOnMain(const UiContent& content) {
                                   styleMask:mask
                                     backing:NSBackingStoreBuffered
                                       defer:NO];
-  window.title = ToNSString(content.window_title);
+  SyncWindowControls(window, content);
   if (content.window == UiWindow::kUpdateAvailable) {
     // SUUpdateAlert: a transparent title bar with the title hidden (it stays in the
     // window list and for accessibility), and the window movable by its background.
@@ -1218,9 +1166,6 @@ void DrawOnMain(const UiContent& content) {
   if (content.window == UiWindow::kUpdateStatus) {
     // SUStatusController: the status window does not push a full-screen window aside.
     window.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
-  }
-  if (!content.closable) {
-    [[window standardWindowButton:NSWindowCloseButton] setEnabled:NO];
   }
   window.contentView = root;
   [window setContentSize:size];

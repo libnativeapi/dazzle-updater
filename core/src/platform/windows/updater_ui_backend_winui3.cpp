@@ -42,6 +42,7 @@
 #include <windows.h>
 
 #include "../../foundation/updater_ui_backend.h"
+#include "../../foundation/updater_ui_layout.h"
 #include "../../updater_ui_color.h"
 #include "md4c/md4c.h"
 
@@ -76,14 +77,8 @@ using winrt::Windows::System::VirtualKey;
 using winrt::Windows::UI::Text::FontStyle;
 using winrt::Windows::UI::Text::FontWeights;
 
-/// The Windows metrics: the prototype's Windows tokens and the sizes the spec gives.
-constexpr double kMargin = 20.0;
-constexpr double kIconSize = 64.0;
-constexpr double kIconGap = 8.0;
-constexpr double kGap = 8.0;
+using namespace ui_layout;
 constexpr double kButtonGap = 8.0;   // Windows: 8 (macOS: 12)
-constexpr double kMinButtonWidth = 120.0;
-constexpr double kStatusButtonWidth = 100.0;
 constexpr double kNotesRadius = 4.0;
 constexpr double kNotesMinHeight = 200.0;
 constexpr double kCheckboxRow = 20.0;
@@ -93,6 +88,7 @@ constexpr double kCaptionSize = 12.0;
 constexpr double kTitleBarHeight = 32.0;
 constexpr double kUpdateWindowWidth = 532.0;
 constexpr double kUpdateWindowHeight = 370.0;
+constexpr double kUpdateMinWidth = 462.0;
 constexpr double kStatusWindowWidth = 400.0;
 constexpr double kPermissionWindowWidth = 437.0;
 constexpr wchar_t kMonospace[] = L"Cascadia Mono, Consolas";
@@ -319,7 +315,7 @@ std::vector<uint8_t> IconPixels(HICON icon, int size) {
 }
 
 /// The host application's icon — the first icon resource of its executable, which is the
-/// one Explorer and the taskbar show — at 64 pt for the system's scale. Without one, the
+/// one Explorer and the taskbar show — at the target size for the system scale. Without one, the
 /// system's generic application icon, as Windows itself shows for such a program.
 media::ImageSource AppIcon() {
   static media::ImageSource cached{nullptr};
@@ -705,6 +701,7 @@ struct WindowState {
   AccentBrushes accent;
   std::vector<documents::Hyperlink> hyperlinks;
   controls::Grid layout{nullptr};
+  controls::Grid update_header{nullptr};
   controls::TextBlock title{nullptr};
   controls::TextBlock heading{nullptr};
   controls::TextBlock detail{nullptr};
@@ -1128,7 +1125,7 @@ class WinUi3Backend final : public UiBackend {
       }
       auto row = controls::StackPanel();
       row.Orientation(controls::Orientation::Horizontal);
-      row.Spacing(kind == WindowKind::kPermission ? 14.0 : kButtonGap);
+      row.Spacing(kButtonGap);
       row.HorizontalAlignment(xaml::HorizontalAlignment::Right);
       row.VerticalAlignment(xaml::VerticalAlignment::Bottom);
       return static_cast<controls::Panel>(row);
@@ -1137,6 +1134,9 @@ class WinUi3Backend final : public UiBackend {
     auto make_checkbox = [this, self] {
       controls::CheckBox checkbox;
       checkbox.MinHeight(kCheckboxRow);
+      checkbox.VerticalContentAlignment(xaml::VerticalAlignment::Center);
+      // Balance the text baseline within the 20 DIP check mark row.
+      checkbox.Padding(xaml::Thickness{8, 0, 0, 3});
       checkbox.HorizontalAlignment(xaml::HorizontalAlignment::Left);
       checkbox.Click([this, self](auto&& sender, auto&&) {
         if (self->updating_checkbox) {
@@ -1148,11 +1148,17 @@ class WinUi3Backend final : public UiBackend {
       return checkbox;
     };
 
+    // Every window has the same content origin and first line. A wrapped
+    // description grows below it, independently of the icon.
+    const xaml::Thickness padding{kMargin, kTopPadding, kMargin, kMargin};
+    // The first glyph starts 4 DIPs below the WinUI body line box.
+    constexpr int kHeadingInset = kHeadingOffset - 4;
+    const xaml::Thickness heading_inset{0, kHeadingInset, 0, 0};
     if (kind == WindowKind::kUpdate) {
       auto layout = controls::Grid();
-      layout.Padding(xaml::Thickness{kMargin, 0, kMargin, kMargin});
-      layout.RowSpacing(kGap);
-      for (int i = 0; i < 5; ++i) {
+      layout.Padding(padding);
+      // Put gaps on visible controls so collapsed rows consume no space.
+      for (int i = 0; i < 4; ++i) {
         layout.RowDefinitions().Append(controls::RowDefinition());
         layout.RowDefinitions().GetAt(i).Height(xaml::GridLengthHelper::Auto());
       }
@@ -1161,6 +1167,7 @@ class WinUi3Backend final : public UiBackend {
       state.layout = layout;
 
       auto title_row = controls::Grid();
+      state.update_header = title_row;
       title_row.ColumnSpacing(kIconGap);
       title_row.ColumnDefinitions().Append(controls::ColumnDefinition());
       title_row.ColumnDefinitions().Append(controls::ColumnDefinition());
@@ -1171,8 +1178,9 @@ class WinUi3Backend final : public UiBackend {
       controls::Grid::SetColumn(image, 0);
       title_row.Children().Append(image);
       auto text_column = controls::StackPanel();
-      text_column.Spacing(kGap);
-      text_column.VerticalAlignment(xaml::VerticalAlignment::Center);
+      text_column.Spacing(kTextGap);
+      text_column.VerticalAlignment(xaml::VerticalAlignment::Top);
+      text_column.Margin(heading_inset);
       state.heading = Text("", kBodySize);
       state.heading.FontWeight(FontWeights::SemiBold());
       state.detail = Text("", kCaptionSize);
@@ -1195,6 +1203,7 @@ class WinUi3Backend final : public UiBackend {
       state.notes.CornerRadius(xaml::CornerRadius{kNotesRadius, kNotesRadius, kNotesRadius,
                                                   kNotesRadius});
       state.notes.MinHeight(kNotesMinHeight);
+      state.notes.Margin(xaml::Thickness{0, kGroupGap, 0, 0});
       state.notes_text = controls::RichTextBlock();
       state.notes_text.Padding(xaml::Thickness{12, 10, 12, 10});
       state.notes_text.TextWrapping(xaml::TextWrapping::Wrap);
@@ -1206,24 +1215,23 @@ class WinUi3Backend final : public UiBackend {
       layout.Children().Append(state.notes);
 
       state.checkbox = make_checkbox();
+      state.checkbox.Margin(xaml::Thickness{0, kGroupGap, 0, 0});
       controls::Grid::SetRow(state.checkbox, 2);
       layout.Children().Append(state.checkbox);
 
       state.actions = buttons();
-      state.actions.Margin(xaml::Thickness{0, 4, 0, 0});
+      state.actions.Margin(xaml::Thickness{0, kGroupGap, 0, 0});
       controls::Grid::SetRow(state.actions, 3);
       layout.Children().Append(state.actions);
 
       controls::Grid::SetRow(layout, 1);
       state.root.Children().Append(layout);
     } else if (kind == WindowKind::kStatus) {
-      // SUStatusController: the icon at (20, 4); beside it the heading over the bar, or
-      // over the detail, centred against the icon; the status text and the buttons share
-      // the last row.
+      // The status text and buttons share the last row.
       auto layout = controls::Grid();
-      layout.Padding(xaml::Thickness{kMargin, 4, kMargin, kMargin});
+      layout.Padding(padding);
       layout.ColumnSpacing(kIconGap);
-      layout.RowSpacing(kGap);
+      layout.RowSpacing(kGroupGap);
       layout.ColumnDefinitions().Append(controls::ColumnDefinition());
       layout.ColumnDefinitions().Append(controls::ColumnDefinition());
       layout.ColumnDefinitions().GetAt(0).Width(xaml::GridLengthHelper::Auto());
@@ -1240,7 +1248,6 @@ class WinUi3Backend final : public UiBackend {
       state.heading = Text("", kBodySize);
       state.heading.FontWeight(FontWeights::SemiBold());
       state.progress = controls::ProgressBar();
-      state.progress.Margin(xaml::Thickness{0, 4, 0, 0});
       state.detail = Text("", kCaptionSize);
       state.detail.Foreground(SecondaryText());
       state.detail.IsTextSelectionEnabled(true);
@@ -1248,20 +1255,19 @@ class WinUi3Backend final : public UiBackend {
       state.error.Foreground(SecondaryText());
       state.error.FontFamily(media::FontFamily(kMonospace));
       state.error.IsTextSelectionEnabled(true);
-      auto centred = controls::StackPanel();
-      centred.Spacing(kGap);
-      centred.VerticalAlignment(xaml::VerticalAlignment::Center);
-      centred.Children().Append(state.heading);
-      centred.Children().Append(state.progress);
-      centred.Children().Append(state.detail);
-      centred.Children().Append(state.error);
-      auto frame = controls::Grid();
-      frame.MinHeight(kIconSize);
-      frame.Children().Append(centred);
-      controls::Grid::SetColumn(frame, 1);
-      layout.Children().Append(frame);
+      auto text = controls::StackPanel();
+      text.Spacing(kTextGap);
+      text.VerticalAlignment(xaml::VerticalAlignment::Top);
+      text.Margin(heading_inset);
+      text.Children().Append(state.heading);
+      text.Children().Append(state.progress);
+      text.Children().Append(state.detail);
+      text.Children().Append(state.error);
+      controls::Grid::SetColumn(text, 1);
+      layout.Children().Append(text);
 
       auto footer = controls::Grid();
+      footer.MinHeight(kButtonHeight);  // installation removes the Cancel button
       footer.ColumnSpacing(kButtonGap);
       footer.ColumnDefinitions().Append(controls::ColumnDefinition());
       footer.ColumnDefinitions().Append(controls::ColumnDefinition());
@@ -1287,8 +1293,8 @@ class WinUi3Backend final : public UiBackend {
       state.root.Children().Append(layout);
     } else {
       auto layout = controls::Grid();
-      layout.Padding(xaml::Thickness{23, 18, 20, 20});
-      layout.ColumnSpacing(19);
+      layout.Padding(padding);
+      layout.ColumnSpacing(kIconGap);
       layout.ColumnDefinitions().Append(controls::ColumnDefinition());
       layout.ColumnDefinitions().Append(controls::ColumnDefinition());
       layout.ColumnDefinitions().GetAt(0).Width(xaml::GridLengthHelper::Auto());
@@ -1298,27 +1304,30 @@ class WinUi3Backend final : public UiBackend {
       controls::Grid::SetColumn(image, 0);
       layout.Children().Append(image);
       auto body = controls::StackPanel();
-      body.Spacing(kGap);
-      body.Margin(xaml::Thickness{0, 2, 0, 0});
+      body.Spacing(kGroupGap);
+      auto question = controls::StackPanel();
+      question.Spacing(kTextGap);
+      question.Margin(heading_inset);
+      question.MinHeight(kIconSize - kHeadingInset);
       state.heading = Text("", kBodySize);
       state.heading.FontWeight(FontWeights::SemiBold());
       state.detail = Text("", kCaptionSize);
       state.detail.Foreground(SecondaryText());
       state.checkbox = make_checkbox();
       state.actions = buttons();
-      state.actions.Margin(xaml::Thickness{0, 12, 0, 0});
-      body.Children().Append(state.heading);
-      body.Children().Append(state.detail);
+      question.Children().Append(state.heading);
+      question.Children().Append(state.detail);
+      body.Children().Append(question);
       body.Children().Append(state.checkbox);
       body.Children().Append(state.actions);
       controls::Grid::SetColumn(body, 1);
       layout.Children().Append(body);
       controls::Grid::SetRow(layout, 1);
       state.root.Children().Append(layout);
+    }
 
-      // The first measure precedes activation. Once WinUI applies the checkbox
-      // template and monitor scale, the row can grow into the buttons' space.
-      // Measure again at load, while keeping the bottom padding in the layout.
+    // At load, control templates and the monitor scale are both available.
+    if (kind != WindowKind::kStatus) {
       state.root.Loaded([this, self](auto&& sender, auto&&) {
         if (sender == self->root) {
           RunGuarded([this, self] {
@@ -1442,12 +1451,10 @@ class WinUi3Backend final : public UiBackend {
       controls::Grid::SetColumn(pair, 2);
       children.Append(pair);
     }
-    const double min_width =
-        state.kind == WindowKind::kStatus ? kStatusButtonWidth : kMinButtonWidth;
     for (const auto& button : content.buttons) {
       controls::Button control;
       control.Content(winrt::box_value(winrt::to_hstring(button.label)));
-      control.MinWidth(min_width);
+      control.MinWidth(kButtonMinWidth);
       control.MinHeight(kButtonHeight);
       if (button.is_default) {
         // The accent button is WinUI's own style: its hover, pressed, disabled and dark
@@ -1469,19 +1476,6 @@ class WinUi3Backend final : public UiBackend {
         children.Append(control);
       }
       made.push_back(control);
-    }
-    // Later and Install are equal in width (SUUpdateAlert.xib), and Skip is no narrower
-    // than Install: the widest of them sets the minimum for all.
-    if (pair) {
-      double widest = kMinButtonWidth;
-      for (auto& control : made) {
-        control.Measure(winrt::Windows::Foundation::Size{
-            std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()});
-        widest = (std::max)(widest, static_cast<double>(control.DesiredSize().Width));
-      }
-      for (auto& control : made) {
-        control.MinWidth(widest);
-      }
     }
     // The keyboard starts on the default button — or, in a state without one, on the way
     // out — so Return and Escape reach the window at once.
@@ -1511,31 +1505,66 @@ class WinUi3Backend final : public UiBackend {
     }
   }
 
+  // Measure the fixed rows at the narrowest allowed width. Release notes
+  // scroll, so their document length must never set the window minimum.
+  static winrt::Windows::Foundation::Size UpdateMinimum(WindowState& state) {
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    state.actions.Measure({infinity, infinity});
+    const auto actions = state.actions.DesiredSize();
+    const double width = (std::max)(kUpdateMinWidth, std::ceil(actions.Width + 2.0 * kMargin));
+    const winrt::Windows::Foundation::Size column{static_cast<float>(width - 2 * kMargin),
+                                                 infinity};
+    state.update_header.Measure(column);
+    state.checkbox.Measure(column);
+    double height = kTitleBarHeight + kTopPadding + kMargin + state.update_header.DesiredSize().Height +
+                    state.checkbox.DesiredSize().Height + actions.Height;
+    if (state.has_notes) {
+      // A custom title bar can consume one additional client pixel.
+      height += kGroupGap + kNotesMinHeight + 1.0 / DpiScale(state.window);
+    }
+    return {static_cast<float>(width), static_cast<float>(std::ceil(height))};
+  }
+
   void ResizeContent(WindowState& state) {
-    double width = kUpdateWindowWidth;
-    if (state.kind == WindowKind::kStatus) {
-      width = kStatusWindowWidth;
-    } else if (state.kind == WindowKind::kPermission) {
-      width = kPermissionWindowWidth;
-    }
-    double height = kUpdateWindowHeight;
-    if (state.kind != WindowKind::kUpdate || !state.has_notes) {
-      // Everything but the update window with notes is as tall as what it shows.
-      state.root.Measure(
-          winrt::Windows::Foundation::Size{static_cast<float>(width),
-                                           std::numeric_limits<float>::infinity()});
-      height = std::ceil(state.root.DesiredSize().Height);
-    } else if (state.shown) {
-      return;  // the user may have resized it; a redraw keeps their size
-    }
     auto app_window = AppWindowOf(state.window);
     if (!app_window) {
       return;
     }
+    const double scale = DpiScale(state.window);
+    double width = kStatusWindowWidth;
+    double height = 0;
+    if (state.kind == WindowKind::kUpdate) {
+      const auto minimum = UpdateMinimum(state);
+      width = (std::max)(kUpdateWindowWidth, static_cast<double>(minimum.Width));
+      if (auto presenter = app_window.Presenter().try_as<windowing::OverlappedPresenter>()) {
+        // The presenter constrains the outer frame in physical pixels.
+        const auto frame = app_window.Size();
+        const auto client = app_window.ClientSize();
+        presenter.PreferredMinimumWidth(static_cast<int32_t>(std::ceil(minimum.Width * scale)) +
+                                        frame.Width - client.Width);
+        presenter.PreferredMinimumHeight(static_cast<int32_t>(std::ceil(minimum.Height * scale)) +
+                                         frame.Height - client.Height);
+      }
+      if (state.has_notes) {
+        height = (std::max)(kTitleBarHeight + kUpdateWindowHeight,
+                            static_cast<double>(minimum.Height));
+        if (state.shown) {
+          // Preserve a user resize on checkbox changes and at load.
+          const auto client = app_window.ClientSize();
+          width = (std::max)(client.Width / scale, static_cast<double>(minimum.Width));
+          height = (std::max)(client.Height / scale, static_cast<double>(minimum.Height));
+        }
+      }
+    } else if (state.kind == WindowKind::kPermission) {
+      width = kPermissionWindowWidth;
+    }
+    if (height == 0) {
+      state.root.Measure({static_cast<float>(width), std::numeric_limits<float>::infinity()});
+      height = std::ceil(state.root.DesiredSize().Height);
+    }
     // ResizeClient adds the system caption to what it is asked for, even though the content
     // extends into the title bar and draws its own; the client area then comes out a caption
     // taller than the content. So the request is corrected by what the first one gave.
-    const double scale = DpiScale(state.window);
     const winrt::Windows::Graphics::SizeInt32 size{static_cast<int32_t>(std::lround(width * scale)),
                                                    static_cast<int32_t>(std::lround(height * scale))};
     auto current = app_window.ClientSize();
