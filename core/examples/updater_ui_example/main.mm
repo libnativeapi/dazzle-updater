@@ -23,6 +23,7 @@
 #include <dazzle_updater.h>
 
 #include "preview.h"
+#include "../../src/platform/macos/updater_ui_button_macos.h"
 
 #include <cstdio>
 #include <string>
@@ -171,58 +172,60 @@ void PrintConfiguration(const std::string& feed, const std::string& key,
 
 - (void)buildWindow {
   const std::string name = InfoString(@"CFBundleName");
-  const std::string version = dazzle_updater::Updater::GetInstance().GetCurrentVersion();
 
-  NSView* content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 520, 150)];
-
-  NSImage* icon = [NSApp applicationIconImage];
-  NSImageView* icon_view = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 52, 64, 64)];
-  icon_view.image = icon != nil ? icon : [NSImage imageNamed:NSImageNameApplicationIcon];
-  [content addSubview:icon_view];
-
-  NSTextField* title = [NSTextField labelWithString:
-                                        [NSString stringWithFormat:@"%s %s",
-                                                                   name.empty() ? "DazzleUpdater" : name.c_str(),
-                                                                   version.c_str()]];
-  title.font = [NSFont boldSystemFontOfSize:15];
-  title.frame = NSMakeRect(100, 88, 269, 20);
-  [content addSubview:title];
-  _title = title;
-
-  NSTextField* detail = [NSTextField
-      labelWithString:@(demo::PreviewHint())];
-  detail.textColor = [NSColor secondaryLabelColor];
-  detail.font = [NSFont systemFontOfSize:11];
-  detail.frame = NSMakeRect(100, 60, 400, 18);
-  [content addSubview:detail];
-
-  NSPopUpButton* preview =
-      [[NSPopUpButton alloc] initWithFrame:NSMakeRect(376, 85, 134, 28) pullsDown:YES];
+  NSButton* reset = [NSButton buttonWithTitle:@"Reset Demo"
+                                      target:self
+                                      action:@selector(resetDemoState:)];
+  NSButton* background = [NSButton buttonWithTitle:@"Check in Background"
+                                           target:self
+                                           action:@selector(checkInBackground:)];
+  NSButton* check = [NSButton buttonWithTitle:@"Check for Updates…"
+                                      target:self
+                                      action:@selector(checkForUpdates:)];
+  check.keyEquivalent = @"\r";
+  NSPopUpButton* preview = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
   NSMenu* menu = [self previewMenu];
   [menu insertItemWithTitle:menu.title action:nil keyEquivalent:@"" atIndex:0];
   preview.menu = menu;
+
+  for (NSButton* button in @[ reset, background, check, preview ]) {
+    dazzle_updater::internal::StyleActionButton(button, button == check);
+    [button sizeToFit];
+  }
+
+  // Measure the native controls after styling so the larger titles never clip.
+  NSStackView* actions = [NSStackView stackViewWithViews:@[ reset, background, check ]];
+  actions.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  actions.spacing = 12;
+  const NSSize row = actions.fittingSize;
+  const CGFloat width = MAX(520, 40 + row.width);
+  NSView* content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, 150)];
+  actions.frame = NSMakeRect(width - 20 - row.width, 20, row.width, row.height);
+  [content addSubview:actions];
+
+  NSImage* icon = [NSApp applicationIconImage];
+  NSImageView* icon_view = [[NSImageView alloc] initWithFrame:NSMakeRect(20, 64, 64, 64)];
+  icon_view.image = icon != nil ? icon : [NSImage imageNamed:NSImageNameApplicationIcon];
+  [content addSubview:icon_view];
+
+  const CGFloat preview_width = MAX(134, NSWidth(preview.frame));
+  preview.frame = NSMakeRect(width - 20 - preview_width, 106 - NSHeight(preview.frame) / 2,
+                             preview_width, NSHeight(preview.frame));
   [content addSubview:preview];
 
-  NSButton* reset = [NSButton buttonWithTitle:@"Reset Demo"
-                                       target:self
-                                       action:@selector(resetDemoState:)];
-  reset.frame = NSMakeRect(100, 16, 96, 24);
-  [content addSubview:reset];
+  _title = [NSTextField labelWithString:@""];
+  _title.font = [NSFont boldSystemFontOfSize:15];
+  _title.frame = NSMakeRect(100, 96, NSMinX(preview.frame) - 112, 20);
+  [self refreshTitle];
+  [content addSubview:_title];
 
-  NSButton* background = [NSButton buttonWithTitle:@"Check in Background"
-                                            target:self
-                                            action:@selector(checkInBackground:)];
-  background.frame = NSMakeRect(202, 16, 158, 24);
-  [content addSubview:background];
+  NSTextField* detail = [NSTextField labelWithString:@(demo::PreviewHint())];
+  detail.textColor = [NSColor secondaryLabelColor];
+  detail.font = [NSFont systemFontOfSize:11];
+  detail.frame = NSMakeRect(100, 68, width - 120, 18);
+  [content addSubview:detail];
 
-  NSButton* check = [NSButton buttonWithTitle:@"Check for Updates…"
-                                       target:self
-                                       action:@selector(checkForUpdates:)];
-  check.frame = NSMakeRect(366, 16, 144, 24);
-  check.keyEquivalent = @"\r";
-  [content addSubview:check];
-
-  _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 520, 150)
+  _window = [[NSWindow alloc] initWithContentRect:content.bounds
                                         styleMask:NSWindowStyleMaskTitled |
                                                   NSWindowStyleMaskClosable |
                                                   NSWindowStyleMaskMiniaturizable

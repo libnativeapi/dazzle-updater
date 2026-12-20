@@ -2,6 +2,7 @@
 #include "../../markdown/markdown.h"
 #include "../../updater_ui_color.h"
 #include "../../updater_ui_state.h"
+#include "updater_ui_button_macos.h"
 
 #import <AppKit/AppKit.h>
 
@@ -360,21 +361,12 @@ NSImageView* MakeAppIcon() {
   return view;
 }
 
-/// All three windows use large action buttons on macOS 26 and later.
-/// Only the default action is tinted.
 NSButton* MakePushButton(const UiButton& button, id target) {
   NSButton* view = [NSButton buttonWithTitle:ToNSString(button.label)
                                       target:target
                                       action:@selector(controlPressed:)];
-  view.bezelStyle = NSBezelStyleRounded;
+  dazzle_updater::internal::StyleActionButton(view, button.is_default);
   view.tag = static_cast<NSInteger>(button.event);
-  if (@available(macOS 26.0, *)) {
-#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
-    view.bezelStyle = NSBezelStyleGlass;
-    view.tintProminence = button.is_default ? NSTintProminencePrimary : NSTintProminenceNone;
-#endif
-    view.controlSize = NSControlSizeLarge;
-  }
   if (button.is_default) {
     view.keyEquivalent = @"\r";
   }
