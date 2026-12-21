@@ -399,6 +399,8 @@ Markdown 解析用 md4c（`core/third_party/`，单文件、MIT），HTML/RTF �
       可见的复选框、操作行及至少 200 DIP 的说明框计算所需高度。最小宽度取 462 DIP
       和按钮行加左右边距的较大值。`ResizeClient` 会在请求值上**再加一个系统标题栏**，
       即使内容已经延伸进标题栏，所以按第一次得到的客户区校正一次。
+      宿主运行时支持 `IOverlappedPresenter3` 时才设置系统最小尺寸约束。使用 Windows App Runtime
+      1.6 的宿主仍按内容计算初始尺寸，检查更新、下载和准备安装窗口均须正常显示。
       三个窗口共用 32 DIP 高的可拖动标题栏和系统关闭按钮。
     - 关闭按钮经 `AppWindow.Closing` 取消后报给状态机（Installing 时不报，窗口关不掉）；Esc 同关闭，
       回车按默认按钮；默认按钮用 WinUI 的 `AccentButtonStyle`，颜色默认取宿主合并的主题资源，

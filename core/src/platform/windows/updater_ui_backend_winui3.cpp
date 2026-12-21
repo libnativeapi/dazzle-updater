@@ -1536,7 +1536,10 @@ class WinUi3Backend final : public UiBackend {
     if (state.kind == WindowKind::kUpdate) {
       const auto minimum = UpdateMinimum(state);
       width = (std::max)(kUpdateWindowWidth, static_cast<double>(minimum.Width));
-      if (auto presenter = app_window.Presenter().try_as<windowing::OverlappedPresenter>()) {
+      // The host selects the Windows App Runtime. In 1.6 the presenter lacks
+      // IOverlappedPresenter3, so setting minimums through the projected class
+      // would throw E_NOINTERFACE before Activate. Still size the client below.
+      if (auto presenter = app_window.Presenter().try_as<windowing::IOverlappedPresenter3>()) {
         // The presenter constrains the outer frame in physical pixels.
         const auto frame = app_window.Size();
         const auto client = app_window.ClientSize();
