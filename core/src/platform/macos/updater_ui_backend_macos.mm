@@ -109,6 +109,22 @@ NSColor* AccentColor(const std::string& hex) {
                              alpha:1];
 }
 
+NSAppearance* WindowAppearance(const std::string& appearance) {
+  const BOOL high_contrast =
+      NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+  if (appearance == "light") {
+    return [NSAppearance
+        appearanceNamed:high_contrast ? NSAppearanceNameAccessibilityHighContrastAqua
+                                      : NSAppearanceNameAqua];
+  }
+  if (appearance == "dark") {
+    return [NSAppearance
+        appearanceNamed:high_contrast ? NSAppearanceNameAccessibilityHighContrastDarkAqua
+                                      : NSAppearanceNameDarkAqua];
+  }
+  return nil;
+}
+
 void ForgetViews() {
   [g_progress stopAnimation:nil];
   g_heading = nil;
@@ -1057,6 +1073,16 @@ void ApplyAccentOnMain(NSColor* accent) {
   }
 }
 
+void ApplyAppearanceOnMain(const std::string& appearance) {
+  if (g_window == nil) {
+    return;
+  }
+  g_window.appearance = WindowAppearance(appearance);
+  if (g_progress != nil) {
+    g_progress.needsDisplay = YES;
+  }
+}
+
 void ActivateApplication() {
   if (@available(macOS 14.0, *)) {
     [NSApp activate];
@@ -1082,6 +1108,7 @@ void DrawOnMain(const UiContent& content) {
 
   if (same_window) {
     SyncWindowControls(g_window, content);
+    g_window.appearance = WindowAppearance(content.appearance);
   }
   if (same_window && g_state == content.state) {
     // The same state again: a progress tick, or the check box. Only the values change, so
@@ -1154,6 +1181,7 @@ void DrawOnMain(const UiContent& content) {
                                     backing:NSBackingStoreBuffered
                                       defer:NO];
   SyncWindowControls(window, content);
+  window.appearance = WindowAppearance(content.appearance);
   // Blend the native title bar into the content without changing the content rect.
   window.titlebarAppearsTransparent = YES;
   if (content.window == UiWindow::kUpdateAvailable) {
@@ -1227,6 +1255,13 @@ class MacUiBackend final : public UiBackend {
     const std::string copy = color;
     dispatch_async(dispatch_get_main_queue(), ^{
       ApplyAccentOnMain(AccentColor(copy));
+    });
+  }
+
+  void UpdateAppearance(const std::string& appearance) override {
+    const std::string copy = appearance;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      ApplyAppearanceOnMain(copy);
     });
   }
 

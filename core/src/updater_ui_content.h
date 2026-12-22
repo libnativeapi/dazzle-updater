@@ -23,6 +23,7 @@ struct ContentInput {
   UiErrorStep error_step = UiErrorStep::kCheck;
   std::string app_name;
   std::string accent_color;
+  std::string appearance;
   std::string current_version;
   std::string update_version;
   std::string update_display_version;

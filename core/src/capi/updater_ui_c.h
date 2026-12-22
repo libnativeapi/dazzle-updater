@@ -47,6 +47,19 @@ void dazzle_updater_ui_set_accent_color(const char* color);
 DAZZLE_EXPORT
 char* dazzle_updater_ui_get_accent_color(void);
 
+/// Set the colour scheme (appearance) of the built-in update windows.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_updater_ui_set_appearance(const char* appearance);
+
+/// Get the configured appearance.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_ui_get_appearance(void);
+
 /// Whether updates may be checked for automatically.
 DAZZLE_EXPORT
 void dazzle_updater_ui_set_automatic_checks_enabled(bool enabled);

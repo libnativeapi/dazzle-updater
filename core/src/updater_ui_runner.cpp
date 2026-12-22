@@ -109,6 +109,30 @@ std::string UiRunner::GetAccentColor() const {
   return accent_color_;
 }
 
+void UiRunner::SetAppearance(const std::string& appearance) {
+  std::string normalized;
+  if (appearance.empty() || appearance == "system") {
+    normalized.clear();
+  } else if (appearance == "light" || appearance == "dark") {
+    normalized = appearance;
+  } else {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (appearance_ == normalized) {
+    return;
+  }
+  appearance_ = normalized;
+  if (visible_) {
+    backend_.UpdateAppearance(normalized);
+  }
+}
+
+std::string UiRunner::GetAppearance() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return appearance_.empty() ? std::string("system") : appearance_;
+}
+
 void UiRunner::SetAutomaticChecksEnabled(bool enabled) {
   std::lock_guard<std::mutex> lock(mutex_);
   LoadPreferencesLocked();
@@ -522,6 +546,7 @@ UiContent UiRunner::ContentLocked(UiState state) const {
   input.error_step = error_step_;
   input.app_name = AppNameLocked();
   input.accent_color = accent_color_;
+  input.appearance = appearance_;
   input.current_version = port_.GetCurrentVersion();
   input.update_version = port_.GetUpdateVersion();
   input.update_display_version = port_.GetUpdateDisplayVersion();

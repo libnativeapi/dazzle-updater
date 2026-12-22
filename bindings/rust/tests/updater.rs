@@ -9,6 +9,20 @@ fn accent_color_round_trips_and_resets() {
     assert_eq!(ui.accent_color(), None);
 }
 
+#[test]
+fn appearance_round_trips_and_resets() {
+    let ui = UpdaterUI::instance();
+    assert_eq!(ui.appearance().as_deref(), Some("system"));
+    ui.set_appearance("dark");
+    assert_eq!(ui.appearance().as_deref(), Some("dark"));
+    ui.set_appearance("invalid");
+    assert_eq!(ui.appearance().as_deref(), Some("dark"));
+    ui.set_appearance("light");
+    assert_eq!(ui.appearance().as_deref(), Some("light"));
+    ui.set_appearance("");
+    assert_eq!(ui.appearance().as_deref(), Some("system"));
+}
+
 // Updater and ReleaseIndexSource are process-wide and tests run in parallel, so every
 // check that mutates them lives in this one test.
 #[test]

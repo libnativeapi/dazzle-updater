@@ -142,6 +142,41 @@ public sealed class UpdaterUI
     }
 
     /// <summary>
+    /// Get the configured appearance.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns <c>"light"</c>, <c>"dark"</c>, or <c>"system"</c> (default).
+    /// </para>
+    /// <para>
+    /// Set the colour scheme (appearance) of the built-in update windows.
+    /// </para>
+    /// <para>
+    /// Changes apply to open windows on the UI thread and to future windows.
+    /// This setting is local to the process and leaves the host theme alone.
+    /// Accepted values are <c>"light"</c>, <c>"dark"</c>, and <c>"system"</c> (or <c>""</c> to restore
+    /// <c>"system"</c>). Invalid values leave the previous setting unchanged.
+    /// </para>
+    /// <para>
+    /// Platform availability:
+    /// macOS: ✅ (explicit AppKit light/dark NSAppearance, preserving high contrast; <c>"system"</c> inherits NSApp/system)
+    /// Windows: ✅ (WinUI 3 ElementTheme, page/card brushes, caption buttons and DWM frame outside high contrast)
+    /// Linux: ✅ (GTK 4 / Omarchy light/dark window stylesheet when overriding host appearance)
+    /// iOS: ❌ (no built-in windows)
+    /// Android: ❌ (no built-in windows)
+    /// OHOS: ❌ (no built-in windows)
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? Appearance
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_ui_get_appearance());
+        set => NativeMethods.dazzle_updater_ui_set_appearance(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
     /// Whether the user agreed to automatic update checks.
     /// </summary>
     /// <remarks>

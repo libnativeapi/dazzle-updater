@@ -15,6 +15,21 @@ public class UpdaterTests
     }
 
     [Fact]
+    public void AppearanceRoundTripsAndResets()
+    {
+        var ui = UpdaterUI.Instance;
+        Assert.Equal("system", ui.Appearance);
+        ui.Appearance = "dark";
+        Assert.Equal("dark", ui.Appearance);
+        ui.Appearance = "invalid";
+        Assert.Equal("dark", ui.Appearance);
+        ui.Appearance = "light";
+        Assert.Equal("light", ui.Appearance);
+        ui.Appearance = null;
+        Assert.Equal("system", ui.Appearance);
+    }
+
+    [Fact]
     public void SourceDefaultsToTheReleaseIndexAndRoundTrips()
     {
         var updater = Updater.Instance;

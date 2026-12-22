@@ -40,6 +40,15 @@
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 
 #include <windows.h>
+#include <dwmapi.h>
+#include <microsoft.ui.xaml.window.h>
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1
+#define DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 19
+#endif
 
 #include "../../foundation/updater_ui_backend.h"
 #include "../../foundation/updater_ui_layout.h"
@@ -155,6 +164,36 @@ bool DarkTheme() {
   return false;
 }
 
+bool IsHighContrast() {
+  HIGHCONTRASTW contrast{};
+  contrast.cbSize = sizeof(contrast);
+  return SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.cbSize, &contrast, 0) &&
+         (contrast.dwFlags & HCF_HIGHCONTRASTON);
+}
+
+xaml::ElementTheme RequestedThemeOf(const std::string& appearance) {
+  if (appearance == "light") {
+    return xaml::ElementTheme::Light;
+  }
+  if (appearance == "dark") {
+    return xaml::ElementTheme::Dark;
+  }
+  return xaml::ElementTheme::Default;
+}
+
+bool EffectiveDark(const std::string& appearance, xaml::FrameworkElement const& root = nullptr) {
+  if (appearance == "dark") {
+    return true;
+  }
+  if (appearance == "light") {
+    return false;
+  }
+  if (root) {
+    return root.ActualTheme() == xaml::ElementTheme::Dark;
+  }
+  return DarkTheme();
+}
+
 /// A resource from the host's merged theme (XamlControlsResources), or null when the host
 /// merged none: the windows still draw, with the fallbacks below.
 winrt::Windows::Foundation::IInspectable ThemeResource(const wchar_t* key) {
@@ -168,11 +207,13 @@ winrt::Windows::Foundation::IInspectable ThemeResource(const wchar_t* key) {
   return nullptr;
 }
 
-media::Brush ThemeBrush(const wchar_t* key, uint32_t light, uint32_t dark) {
-  if (auto brush = ThemeResource(key).try_as<media::Brush>()) {
-    return brush;
+media::Brush ThemeBrush(const wchar_t* key, uint32_t light, uint32_t dark, bool is_dark) {
+  if (IsHighContrast() || is_dark == DarkTheme()) {
+    if (auto brush = ThemeResource(key).try_as<media::Brush>()) {
+      return brush;
+    }
   }
-  const uint32_t rgb = DarkTheme() ? dark : light;
+  const uint32_t rgb = is_dark ? dark : light;
   return media::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(
       255, static_cast<uint8_t>((rgb >> 16) & 0xFF), static_cast<uint8_t>((rgb >> 8) & 0xFF),
       static_cast<uint8_t>(rgb & 0xFF)));
@@ -236,20 +277,22 @@ struct AccentBrushes {
 };
 
 /// The prototype's Windows colours, from the theme when the host merged it.
-media::Brush SecondaryText() {
-  return ThemeBrush(L"TextFillColorSecondaryBrush", 0x5D5D5D, 0xC5C5C5);
+media::Brush SecondaryText(bool is_dark) {
+  return ThemeBrush(L"TextFillColorSecondaryBrush", 0x5D5D5D, 0xC5C5C5, is_dark);
 }
 /// The containers take the system's solid backgrounds, not its layered ones: the window
 /// is the page background (F3F3F3 / 202020) and the notes box the quarternary solid fill
 /// (FFFFFF / 2C2C2C). The layered card and layer fills are translucent by design and read
 /// as a faint wash over whatever is behind them; nothing here is meant to be see-through.
-media::Brush PageBackground() {
-  return ThemeBrush(L"ApplicationPageBackgroundThemeBrush", 0xF3F3F3, 0x202020);
+media::Brush PageBackground(bool is_dark) {
+  return ThemeBrush(L"ApplicationPageBackgroundThemeBrush", 0xF3F3F3, 0x202020, is_dark);
 }
-media::Brush CardBackground() {
-  return ThemeBrush(L"SolidBackgroundFillColorQuarternaryBrush", 0xFFFFFF, 0x2C2C2C);
+media::Brush CardBackground(bool is_dark) {
+  return ThemeBrush(L"SolidBackgroundFillColorQuarternaryBrush", 0xFFFFFF, 0x2C2C2C, is_dark);
 }
-media::Brush CardStroke() { return ThemeBrush(L"CardStrokeColorDefaultBrush", 0xE5E5E5, 0x3D3D3D); }
+media::Brush CardStroke(bool is_dark) {
+  return ThemeBrush(L"CardStrokeColorDefaultBrush", 0xE5E5E5, 0x3D3D3D, is_dark);
+}
 
 /// The IBufferByteAccess every WinRT buffer implements: the one way to write a
 /// WriteableBitmap's pixels from C++.
@@ -699,6 +742,7 @@ struct WindowState {
   xaml::Window window{nullptr};
   controls::Grid root{nullptr};
   AccentBrushes accent;
+  std::string appearance;
   std::vector<documents::Hyperlink> hyperlinks;
   controls::Grid layout{nullptr};
   controls::Grid update_header{nullptr};
@@ -771,6 +815,16 @@ class WinUi3Backend final : public UiBackend {
                                   ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light);
           root.RequestedTheme(requested);
           state->TintLinks();
+        }
+      }
+    });
+  }
+
+  void UpdateAppearance(const std::string& appearance) override {
+    Run([this, appearance] {
+      for (auto* state : {&update_, &status_, &permission_}) {
+        if (state->window) {
+          ApplyAppearance(*state, appearance);
         }
       }
     });
@@ -1060,22 +1114,24 @@ class WinUi3Backend final : public UiBackend {
     // a dialog, not a tinted sheet of the wallpaper.
 
     // All three windows use the same draggable title bar and system caption buttons.
+    const bool initial_dark = EffectiveDark(content.appearance);
     auto bar = controls::Grid();
     bar.Height(kTitleBarHeight);
     bar.Padding(xaml::Thickness{12, 0, 12, 0});
     state.title = Text(content.window_title, kCaptionSize);
-    state.title.Foreground(SecondaryText());
+    state.title.Foreground(SecondaryText(initial_dark));
     state.title.TextWrapping(xaml::TextWrapping::NoWrap);
     state.title.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
     state.title.VerticalAlignment(xaml::VerticalAlignment::Center);
     bar.Children().Append(state.title);
     state.window.ExtendsContentIntoTitleBar(true);
     state.window.SetTitleBar(bar);
-    ThemeCaptionButtons(state.window);
+    ThemeCaptionButtons(state.window, initial_dark);
 
     auto root = controls::Grid();
+    root.RequestedTheme(RequestedThemeOf(content.appearance));
     state.accent.Apply(root, content.accent_color);
-    root.Background(PageBackground());
+    root.Background(PageBackground(initial_dark));
     root.RowDefinitions().Append(controls::RowDefinition());
     root.RowDefinitions().Append(controls::RowDefinition());
     root.RowDefinitions().GetAt(0).Height(xaml::GridLengthHelper::FromPixels(kTitleBarHeight));
@@ -1184,7 +1240,7 @@ class WinUi3Backend final : public UiBackend {
       state.heading = Text("", kBodySize);
       state.heading.FontWeight(FontWeights::SemiBold());
       state.detail = Text("", kCaptionSize);
-      state.detail.Foreground(SecondaryText());
+      state.detail.Foreground(SecondaryText(initial_dark));
       state.notes_link = controls::HyperlinkButton();
       state.notes_link.Padding(xaml::Thickness{0, 0, 0, 0});
       state.notes_link.FontSize(kCaptionSize);
@@ -1197,8 +1253,8 @@ class WinUi3Backend final : public UiBackend {
       layout.Children().Append(title_row);
 
       state.notes = controls::Border();
-      state.notes.Background(CardBackground());
-      state.notes.BorderBrush(CardStroke());
+      state.notes.Background(CardBackground(initial_dark));
+      state.notes.BorderBrush(CardStroke(initial_dark));
       state.notes.BorderThickness(xaml::Thickness{1, 1, 1, 1});
       state.notes.CornerRadius(xaml::CornerRadius{kNotesRadius, kNotesRadius, kNotesRadius,
                                                   kNotesRadius});
@@ -1249,10 +1305,10 @@ class WinUi3Backend final : public UiBackend {
       state.heading.FontWeight(FontWeights::SemiBold());
       state.progress = controls::ProgressBar();
       state.detail = Text("", kCaptionSize);
-      state.detail.Foreground(SecondaryText());
+      state.detail.Foreground(SecondaryText(initial_dark));
       state.detail.IsTextSelectionEnabled(true);
       state.error = Text("", kCaptionSize);
-      state.error.Foreground(SecondaryText());
+      state.error.Foreground(SecondaryText(initial_dark));
       state.error.FontFamily(media::FontFamily(kMonospace));
       state.error.IsTextSelectionEnabled(true);
       auto text = controls::StackPanel();
@@ -1275,7 +1331,7 @@ class WinUi3Backend final : public UiBackend {
           xaml::GridLengthHelper::FromValueAndType(1, xaml::GridUnitType::Star));
       footer.ColumnDefinitions().GetAt(1).Width(xaml::GridLengthHelper::Auto());
       state.status = Text("", kBodySize);
-      state.status.Foreground(SecondaryText());
+      state.status.Foreground(SecondaryText(initial_dark));
       state.status.TextWrapping(xaml::TextWrapping::NoWrap);
       state.status.VerticalAlignment(xaml::VerticalAlignment::Center);
       // Tabular digits, so the byte counts do not jitter as they change.
@@ -1312,7 +1368,7 @@ class WinUi3Backend final : public UiBackend {
       state.heading = Text("", kBodySize);
       state.heading.FontWeight(FontWeights::SemiBold());
       state.detail = Text("", kCaptionSize);
-      state.detail.Foreground(SecondaryText());
+      state.detail.Foreground(SecondaryText(initial_dark));
       state.checkbox = make_checkbox();
       state.actions = buttons();
       question.Children().Append(state.heading);
@@ -1338,7 +1394,14 @@ class WinUi3Backend final : public UiBackend {
       });
     }
 
+    state.root.ActualThemeChanged([this, self](auto&&, auto&&) {
+      if (self->appearance.empty() && self->window) {
+        RunGuarded([this, self] { ApplyAppearance(*self, self->appearance); });
+      }
+    });
+
     state.window.Content(state.root);
+    ApplyAppearance(state, content.appearance);
   }
 
   void ReportDefault(WindowState& state) {
@@ -1353,6 +1416,9 @@ class WinUi3Backend final : public UiBackend {
 
   /// The parts that change with a state, updated in place.
   void UpdateWindow(WindowState& state, const UiContent& content) {
+    if (state.appearance != content.appearance) {
+      ApplyAppearance(state, content.appearance);
+    }
     state.closable = content.closable;
     state.window.Title(winrt::to_hstring(content.window_title));
     state.title.Text(winrt::to_hstring(content.window_title));
@@ -1614,17 +1680,65 @@ class WinUi3Backend final : public UiBackend {
     }
   }
 
+  void ApplyAppearance(WindowState& state, const std::string& appearance) {
+    state.appearance = appearance;
+    if (!state.window || !state.root) {
+      return;
+    }
+    state.root.RequestedTheme(RequestedThemeOf(appearance));
+    const bool dark = EffectiveDark(appearance, state.root);
+    state.root.Background(PageBackground(dark));
+    if (state.title) {
+      state.title.Foreground(SecondaryText(dark));
+    }
+    if (state.detail) {
+      state.detail.Foreground(SecondaryText(dark));
+    }
+    if (state.error) {
+      state.error.Foreground(SecondaryText(dark));
+    }
+    if (state.status) {
+      state.status.Foreground(SecondaryText(dark));
+    }
+    if (state.notes) {
+      state.notes.Background(CardBackground(dark));
+      state.notes.BorderBrush(CardStroke(dark));
+    }
+    ThemeCaptionButtons(state.window, dark);
+    ApplyWindowDwmDarkMode(state.window, dark);
+    state.TintLinks();
+  }
+
+  static void ApplyWindowDwmDarkMode(xaml::Window const& window, bool dark) {
+    if (!window) {
+      return;
+    }
+    try {
+      HWND hwnd = nullptr;
+      if (auto native = window.try_as<IWindowNative>()) {
+        if (SUCCEEDED(native->get_WindowHandle(&hwnd)) && hwnd != nullptr) {
+          BOOL value = dark ? TRUE : FALSE;
+          if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &value,
+                                           sizeof(value)))) {
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, &value,
+                                  sizeof(value));
+          }
+        }
+      }
+    } catch (...) {
+    }
+  }
+
   /// The caption buttons are the system's, drawn over content that extends into the title
   /// bar; they follow the application's theme only when told to, and in the dark theme
   /// their default glyphs are dark on dark.
-  static void ThemeCaptionButtons(xaml::Window const& window) {
+  static void ThemeCaptionButtons(xaml::Window const& window, bool dark) {
     auto app_window = AppWindowOf(window);
     if (!app_window) {
       return;
     }
     try {
       auto bar = app_window.TitleBar();
-      const bool dark = DarkTheme();
       using winrt::Windows::UI::ColorHelper;
       const auto glyph = dark ? ColorHelper::FromArgb(255, 255, 255, 255)
                               : ColorHelper::FromArgb(255, 0, 0, 0);
