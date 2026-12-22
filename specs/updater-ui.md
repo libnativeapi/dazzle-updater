@@ -57,6 +57,10 @@ class UpdaterUI {
   void SetAccentColor(const std::string& color);
   std::string GetAccentColor() const;
 
+  // 更新窗口的浅深色外观。支持 "light"、"dark"、"system"，空字符串恢复 "system"。
+  void SetAppearance(const std::string& appearance);
+  std::string GetAppearance() const;
+
   // 用户是否同意自动检查更新：为 false 时 CheckForUpdatesInBackground() 什么都不做。
   // 用户在询问窗口里的回答、应用在自己的设置界面里的修改都落到这里；调用过 Set 就不再询问。
   void SetAutomaticChecksEnabled(bool enabled);
@@ -105,6 +109,22 @@ class UpdaterUI {
   高对比度模式下沿用系统配色。
 - Linux 只为更新窗口设置 GTK 样式，作用于默认按钮、选中的复选框、进度条和链接。
   在 Omarchy 下保留主题的按钮样式与布局，覆盖其强调色和已开启的开关滑块颜色。
+
+## 浅深色外观
+
+应用可随时调用 `UpdaterUI::GetInstance().SetAppearance("dark")`（支持 `"light"`、`"dark"`、`"system"`，
+传入空字符串恢复 `"system"`），为内置更新窗口指定浅深色外观。无效输入保留原值，
+`GetAppearance()` 默认返回 `"system"`。
+
+该设置只在当前进程生效，不写入用户偏好，`ResetPreferences()` 不会清除它，也不修改宿主应用或系统的全局主题。
+已有窗口时，后端在 UI 线程原地切换外观，不重新检查更新、不激活窗口，保留进度、焦点、滚动位置和文本选区。
+
+- macOS 为更新窗口设置 `NSWindow.appearance`（并在开启“增强对比度”时保留对应高对比度 `NSAppearance`），
+  `"system"` 时置空以继承 `NSApp.appearance` / 系统外观。
+- Windows 在更新窗口根元素设置 `RequestedTheme`（`Light` / `Dark` / `Default`），同步更新背景、卡片、
+  次级文本、标题栏按钮与 DWM 窗口框架色；高对比度模式下沿用系统配色。
+- Linux 在非 Omarchy 且目标外观与当前 GTK 主题不一致时，仅向 `window.dazzle_updater` 注入浅/深色样式表；
+  Omarchy 下当目标浅深色与当前调色板明暗相反时，派生对应明暗的调色板。
 
 ## 用户偏好
 

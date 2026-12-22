@@ -408,6 +408,6 @@ elseif(WIN32)
     # Native icon extraction and the message window used to dispatch onto the XAML
     # thread. WinUI itself supplies the controls, theme and UI Automation support.
     if(DAZZLE_WITH_UPDATER_UI AND DAZZLE_WINDOWS_WINUI3_AVAILABLE)
-        target_link_libraries(dazzle_updater PRIVATE user32 gdi32)
+        target_link_libraries(dazzle_updater PRIVATE user32 gdi32 dwmapi)
     endif()
 endif()

@@ -121,6 +121,36 @@ impl UpdaterUI {
         unsafe { ffi::dazzle_updater_ui_set_accent_color(color.as_ptr()) }
     }
 
+    /// Get the configured appearance.
+    ///
+    /// Returns `"light"`, `"dark"`, or `"system"` (default).
+    ///
+    /// An empty string comes back as `None`.
+    pub fn appearance(&self) -> Option<String> {
+        unsafe { take_c_string(ffi::dazzle_updater_ui_get_appearance()) }
+    }
+
+    /// Set the colour scheme (appearance) of the built-in update windows.
+    ///
+    /// Changes apply to open windows on the UI thread and to future windows.
+    /// This setting is local to the process and leaves the host theme alone.
+    /// Accepted values are `"light"`, `"dark"`, and `"system"` (or `""` to restore
+    /// `"system"`). Invalid values leave the previous setting unchanged.
+    ///
+    /// - `appearance`: `"light"`, `"dark"`, `"system"`, or `""` for `"system"`.
+    ///
+    /// Platform availability:
+    /// macOS: ✅ (explicit AppKit light/dark NSAppearance, preserving high contrast; `"system"` inherits NSApp/system)
+    /// Windows: ✅ (WinUI 3 ElementTheme, page/card brushes, caption buttons and DWM frame outside high contrast)
+    /// Linux: ✅ (GTK 4 / Omarchy light/dark window stylesheet when overriding host appearance)
+    /// iOS: ❌ (no built-in windows)
+    /// Android: ❌ (no built-in windows)
+    /// OHOS: ❌ (no built-in windows)
+    pub fn set_appearance(&self, appearance: &str) {
+        let appearance = to_c_string(appearance);
+        unsafe { ffi::dazzle_updater_ui_set_appearance(appearance.as_ptr()) }
+    }
+
     /// Whether the user agreed to automatic update checks.
     ///
     /// Returns true when the user (or the application) said yes.

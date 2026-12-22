@@ -51,6 +51,12 @@ void UpdaterUI::SetAccentColor(const std::string& color) { Runner().SetAccentCol
 
 std::string UpdaterUI::GetAccentColor() const { return Runner().GetAccentColor(); }
 
+void UpdaterUI::SetAppearance(const std::string& appearance) {
+  Runner().SetAppearance(appearance);
+}
+
+std::string UpdaterUI::GetAppearance() const { return Runner().GetAppearance(); }
+
 void UpdaterUI::SetAutomaticChecksEnabled(bool enabled) {
   Runner().SetAutomaticChecksEnabled(enabled);
 }

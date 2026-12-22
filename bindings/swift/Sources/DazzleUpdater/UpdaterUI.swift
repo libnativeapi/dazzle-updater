@@ -103,6 +103,31 @@ public final class UpdaterUI: Sendable {
         set { (newValue ?? "").withCString { colorPointer in dazzle_updater_ui_set_accent_color(colorPointer) } }
     }
 
+    /// Get the configured appearance.
+    ///
+    /// Returns `"light"`, `"dark"`, or `"system"` (default).
+    ///
+    /// Set the colour scheme (appearance) of the built-in update windows.
+    ///
+    /// Changes apply to open windows on the UI thread and to future windows.
+    /// This setting is local to the process and leaves the host theme alone.
+    /// Accepted values are `"light"`, `"dark"`, and `"system"` (or `""` to restore
+    /// `"system"`). Invalid values leave the previous setting unchanged.
+    ///
+    /// Platform availability:
+    /// macOS: ✅ (explicit AppKit light/dark NSAppearance, preserving high contrast; `"system"` inherits NSApp/system)
+    /// Windows: ✅ (WinUI 3 ElementTheme, page/card brushes, caption buttons and DWM frame outside high contrast)
+    /// Linux: ✅ (GTK 4 / Omarchy light/dark window stylesheet when overriding host appearance)
+    /// iOS: ❌ (no built-in windows)
+    /// Android: ❌ (no built-in windows)
+    /// OHOS: ❌ (no built-in windows)
+    ///
+    /// An empty string comes back as `nil`.
+    public var appearance: String? {
+        get { takeCString(dazzle_updater_ui_get_appearance()) }
+        set { (newValue ?? "").withCString { appearancePointer in dazzle_updater_ui_set_appearance(appearancePointer) } }
+    }
+
     /// Whether the user agreed to automatic update checks.
     ///
     /// Returns true when the user (or the application) said yes.

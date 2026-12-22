@@ -176,6 +176,33 @@ class UpdaterUI {
   std::string GetAccentColor() const;
 
   /**
+   * @brief Set the colour scheme (appearance) of the built-in update windows.
+   *
+   * Changes apply to open windows on the UI thread and to future windows.
+   * This setting is local to the process and leaves the host theme alone.
+   * Accepted values are `"light"`, `"dark"`, and `"system"` (or `""` to restore
+   * `"system"`). Invalid values leave the previous setting unchanged.
+   *
+   * @param appearance `"light"`, `"dark"`, `"system"`, or `""` for `"system"`.
+   *
+   * @note Platform availability:
+   * macOS: ✅ (explicit AppKit light/dark NSAppearance, preserving high contrast; `"system"` inherits NSApp/system)
+   * Windows: ✅ (WinUI 3 ElementTheme, page/card brushes, caption buttons and DWM frame outside high contrast)
+   * Linux: ✅ (GTK 4 / Omarchy light/dark window stylesheet when overriding host appearance)
+   * iOS: ❌ (no built-in windows)
+   * Android: ❌ (no built-in windows)
+   * OHOS: ❌ (no built-in windows)
+   */
+  void SetAppearance(const std::string& appearance);
+
+  /**
+   * @brief Get the configured appearance.
+   *
+   * @return `"light"`, `"dark"`, or `"system"` (default).
+   */
+  std::string GetAppearance() const;
+
+  /**
    * @brief Whether updates may be checked for automatically.
    *
    * False both while the user has not answered the question yet and when the user said

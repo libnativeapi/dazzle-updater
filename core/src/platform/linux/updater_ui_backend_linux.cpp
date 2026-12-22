@@ -429,9 +429,110 @@ std::string AccentStylesheet(const std::string& accent, bool omarchy) {
   return css;
 }
 
+/// Scoped light/dark surface overrides when the caller explicitly asks for an appearance
+/// that differs from GTK's active theme, without mutating process-wide GtkSettings.
+bool IsHexDark(const std::string& hex) {
+  auto linear = [&](size_t index) {
+    const double c = HexChannel(hex, index) / 255.0;
+    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+  };
+  const double luminance = 0.2126 * linear(0) + 0.7152 * linear(1) + 0.0722 * linear(2);
+  return luminance < 0.2;
+}
+
+bool GtkPrefersDark() {
+  GtkSettings* settings = gtk_settings_get_default();
+  if (settings == nullptr) {
+    return false;
+  }
+#if GTK_CHECK_VERSION(4, 20, 0)
+  GtkInterfaceColorScheme scheme = GTK_INTERFACE_COLOR_SCHEME_DEFAULT;
+  g_object_get(settings, "gtk-interface-color-scheme", &scheme, nullptr);
+  if (scheme == GTK_INTERFACE_COLOR_SCHEME_DARK) {
+    return true;
+  }
+  if (scheme == GTK_INTERFACE_COLOR_SCHEME_LIGHT) {
+    return false;
+  }
+#endif
+  gboolean prefer_dark = FALSE;
+  g_object_get(settings, "gtk-application-prefer-dark-theme", &prefer_dark, nullptr);
+  if (prefer_dark) {
+    return true;
+  }
+  gchar* theme_name = nullptr;
+  g_object_get(settings, "gtk-theme-name", &theme_name, nullptr);
+  bool dark_theme_name = false;
+  if (theme_name != nullptr) {
+    const size_t len = std::strlen(theme_name);
+    dark_theme_name = len > 5 && g_ascii_strcasecmp(theme_name + len - 5, "-dark") == 0;
+    g_free(theme_name);
+  }
+  return dark_theme_name;
+}
+
+std::string AppearanceStylesheet(bool dark) {
+  const std::string bg = dark ? "#242424" : "#fafafa";
+  const std::string header = dark ? "#303030" : "#ebebeb";
+  const std::string card = dark ? "#1e1e1e" : "#ffffff";
+  const std::string fg = dark ? "#ffffff" : "#2e3436";
+  const std::string btn = dark ? "#383838" : "#e6e6e6";
+  const std::string btn_hover = dark ? "#454545" : "#dcdcdc";
+  const std::string border = dark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.16)";
+  const std::string w = "window.dazzle_updater ";
+  std::string css;
+  css += "window.dazzle_updater { background-color: " + bg + "; color: " + fg + "; }\n";
+  css += w + "headerbar { background-color: " + header + "; color: " + fg +
+         "; border-bottom: 1px solid " + border + "; }\n";
+  css += w + ".dazzle_updater-notes { background-color: " + card + "; border-color: " + border +
+         "; }\n";
+  css += w + ".dazzle_updater-notes textview, " + w +
+         ".dazzle_updater-notes textview text { background-color: transparent; color: " + fg +
+         "; }\n";
+  css += w + "button:not(.suggested-action):not(.link) { background-image: none; background-color: " +
+         btn + "; color: " + fg + "; border: 1px solid " + border + "; }\n";
+  css += w + "button:not(.suggested-action):not(.link):hover { background-color: " + btn_hover +
+         "; }\n";
+  css += w + "checkbutton check:not(:checked) { background-color: " + card + "; border-color: " +
+         border + "; }\n";
+  css += w + "progressbar trough { background-color: " + border + "; }\n";
+  return css;
+}
+
+void AdaptOmarchyPaletteAppearance(OmarchyPalette* palette, const std::string& appearance) {
+  if (appearance != "light" && appearance != "dark") {
+    return;
+  }
+  const bool want_dark = appearance == "dark";
+  if (IsHexDark(palette->background) == want_dark) {
+    return;
+  }
+  const std::string original_bg = palette->background;
+  const std::string original_fg = palette->foreground;
+  if (want_dark) {
+    palette->background = MixHex(original_fg, "#000000", 0.55);
+    palette->foreground = original_bg;
+    palette->bright_foreground = "#ffffff";
+    palette->dark_background = MixHex(palette->background, "#000000", 0.25);
+    palette->dark_foreground = MixHex(palette->background, palette->foreground, 0.65);
+    palette->selection = MixHex(palette->background, palette->foreground, 0.22);
+    palette->accent = MixHex(palette->accent, "#ffffff", 0.38);
+  } else {
+    palette->background = MixHex(original_fg, "#ffffff", 0.78);
+    palette->foreground = original_bg;
+    palette->bright_foreground = original_bg;
+    palette->dark_background = MixHex(palette->background, "#000000", 0.06);
+    palette->dark_foreground = MixHex(palette->background, palette->foreground, 0.65);
+    palette->selection = MixHex(palette->background, palette->foreground, 0.16);
+    palette->accent = MixHex(palette->accent, "#000000", 0.38);
+  }
+}
+
 struct WindowStyles {
   bool omarchy = false;
   GtkCssProvider* provider = nullptr;
+  std::string accent;
+  std::string appearance;
   std::string css;   // what the provider holds; "" when the palette is not in use
   std::string link;  // the accent, for the notes' links
 };
@@ -474,16 +575,26 @@ std::string OmarchyColorsPath() {
 /// Reads the palette whenever a window is drawn — the file is a few hundred bytes, and
 /// omarchy-theme-set replaces the theme directory in place — and touches GTK only when it
 /// changed, so a theme switched while the application runs reaches the next window.
-void EnsureWindowStyles(const std::string& accent) {
+void EnsureWindowStyles(const std::string& accent, const std::string& appearance) {
+  g_styles.accent = accent;
+  g_styles.appearance = appearance;
   OmarchyPalette palette;
   std::string css;
   const std::string path = OmarchyColorsPath();
   g_styles.omarchy = !path.empty() && LoadOmarchyPalette(path, &palette);
+  if (g_styles.omarchy) {
+    AdaptOmarchyPaletteAppearance(&palette, appearance);
+  }
   if (!accent.empty()) {
     palette.accent = accent;
   }
   if (g_styles.omarchy) {
     css = OmarchyStylesheet(palette);
+  } else if (appearance == "light" || appearance == "dark") {
+    const bool want_dark = appearance == "dark";
+    if (GtkPrefersDark() != want_dark) {
+      css = AppearanceStylesheet(want_dark);
+    }
   }
   if (!accent.empty()) {
     css += AccentStylesheet(accent, g_styles.omarchy);
@@ -1107,7 +1218,7 @@ void PrepareOmarchyWindow(GtkWidget* window) {
 /// Draws `content`; runs on the main thread.
 void DrawOnMain(const UiContent& content) {
   EnsureStyles();
-  EnsureWindowStyles(content.accent_color);
+  EnsureWindowStyles(content.accent_color, content.appearance);
 
   const bool have_window = g_window.window != nullptr;
   const bool same_window =
@@ -1292,7 +1403,16 @@ class LinuxUiBackend final : public UiBackend {
 
   void UpdateAccentColor(const std::string& color) override {
     OnMainThread([color] {
-      EnsureWindowStyles(color);
+      EnsureWindowStyles(color, g_styles.appearance);
+      if (g_window.notes != nullptr) {
+        UpdateNotesLinkColor(g_window.notes, NotesLinkColor());
+      }
+    });
+  }
+
+  void UpdateAppearance(const std::string& appearance) override {
+    OnMainThread([appearance] {
+      EnsureWindowStyles(g_styles.accent, appearance);
       if (g_window.notes != nullptr) {
         UpdateNotesLinkColor(g_window.notes, NotesLinkColor());
       }

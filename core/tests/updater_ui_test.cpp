@@ -251,6 +251,16 @@ class RecordingBackend final : public UiBackend {
     return accents_;
   }
 
+  void UpdateAppearance(const std::string& appearance) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    appearances_.push_back(appearance);
+  }
+
+  std::vector<std::string> Appearances() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return appearances_;
+  }
+
   void Hide() override {
     std::lock_guard<std::mutex> lock(mutex_);
     ++hides_;
@@ -343,6 +353,7 @@ class RecordingBackend final : public UiBackend {
   mutable std::mutex mutex_;
   std::vector<UiContent> drawn_;
   std::vector<std::string> accents_;
+  std::vector<std::string> appearances_;
   std::function<void(const UiEvent&)> sink_;
   int hides_ = 0;
   int fronts_ = 0;
@@ -1029,6 +1040,55 @@ DAZZLE_TEST(updater_ui_accent_channels_and_foreground_contrast) {
   EXPECT_EQ(HexChannel("#0aFf80", 2), 128);
   EXPECT_TRUE(UseBlackOnAccent("#ffff00"));
   EXPECT_FALSE(UseBlackOnAccent("#0000ff"));
+}
+
+DAZZLE_TEST(updater_ui_appearance_is_validated_and_independent_of_preferences) {
+  Fixture fixture;
+  EXPECT_EQ(fixture.runner->GetAppearance(), "system");
+  fixture.runner->SetAppearance("dark");
+  fixture.runner->ResetPreferences();
+  EXPECT_EQ(fixture.runner->GetAppearance(), "dark");
+  for (const auto* invalid : {"DARK", "Light", "auto", "invalid", " dark"}) {
+    fixture.runner->SetAppearance(invalid);
+    EXPECT_EQ(fixture.runner->GetAppearance(), "dark");
+  }
+  fixture.runner->CheckForUpdatesInBackground();
+  EXPECT_EQ(fixture.backend.Last().appearance, "dark");
+  fixture.backend.Send(UiEventKind::kSecondary);
+  fixture.runner->SetAppearance("light");
+  EXPECT_EQ(fixture.runner->GetAppearance(), "light");
+  fixture.runner->SetAppearance("");
+  EXPECT_EQ(fixture.runner->GetAppearance(), "system");
+  fixture.runner->CheckForUpdates();
+  EXPECT_EQ(fixture.Settle().appearance, "");
+}
+
+DAZZLE_TEST(updater_ui_live_appearance_does_not_restart_or_redraw_a_check) {
+  Fixture fixture;
+  fixture.port.GateChecks();
+  fixture.runner->SetAppearance("light");
+  fixture.runner->CheckForUpdates();
+  EXPECT_EQ(fixture.backend.Last().appearance, "light");
+  fixture.runner->SetAppearance("dark");
+  fixture.runner->SetAppearance("dark");
+  fixture.runner->SetAppearance("invalid");
+  EXPECT_EQ(fixture.backend.Appearances(), std::vector<std::string>{"dark"});
+  EXPECT_EQ(fixture.backend.Draws(), 1);
+  fixture.port.Release();
+  EXPECT_EQ(fixture.Settle().appearance, "dark");
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+
+  fixture.runner->SetAppearance("system");
+  EXPECT_EQ(fixture.backend.Appearances(), (std::vector<std::string>{"dark", ""}));
+  EXPECT_EQ(fixture.backend.Draws(), 2);
+  EXPECT_EQ(fixture.backend.Fronts(), 0);
+  EXPECT_EQ(fixture.backend.Hides(), 0);
+  fixture.backend.Send(UiEventKind::kPrimary);
+  EXPECT_EQ(fixture.Settle().appearance, "");
+  EXPECT_EQ(fixture.port.downloads.load(), 1);
+  fixture.backend.Send(UiEventKind::kSecondary);
+  fixture.runner->SetAppearance("light");
+  EXPECT_EQ(fixture.backend.Appearances().size(), static_cast<size_t>(2));
 }
 
 DAZZLE_TEST(updater_ui_store_update_opens_store_only_on_click_and_never_downloads_or_installs) {
