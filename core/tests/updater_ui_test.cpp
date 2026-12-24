@@ -261,6 +261,16 @@ class RecordingBackend final : public UiBackend {
     return appearances_;
   }
 
+  void UpdateBackgroundColor(const std::string& color) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    background_colors_.push_back(color);
+  }
+
+  std::vector<std::string> BackgroundColors() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return background_colors_;
+  }
+
   void Hide() override {
     std::lock_guard<std::mutex> lock(mutex_);
     ++hides_;
@@ -354,6 +364,7 @@ class RecordingBackend final : public UiBackend {
   std::vector<UiContent> drawn_;
   std::vector<std::string> accents_;
   std::vector<std::string> appearances_;
+  std::vector<std::string> background_colors_;
   std::function<void(const UiEvent&)> sink_;
   int hides_ = 0;
   int fronts_ = 0;
@@ -1034,12 +1045,17 @@ DAZZLE_TEST(updater_ui_live_accent_does_not_restart_or_redraw_a_check) {
 
 DAZZLE_TEST(updater_ui_accent_channels_and_foreground_contrast) {
   using dazzle_updater::internal::HexChannel;
+  using dazzle_updater::internal::IsHexDark;
+  using dazzle_updater::internal::MixHex;
   using dazzle_updater::internal::UseBlackOnAccent;
   EXPECT_EQ(HexChannel("#0aFf80", 0), 10);
   EXPECT_EQ(HexChannel("#0aFf80", 1), 255);
   EXPECT_EQ(HexChannel("#0aFf80", 2), 128);
   EXPECT_TRUE(UseBlackOnAccent("#ffff00"));
   EXPECT_FALSE(UseBlackOnAccent("#0000ff"));
+  EXPECT_TRUE(IsHexDark("#1E1E2E"));
+  EXPECT_FALSE(IsHexDark("#FDF6E3"));
+  EXPECT_EQ(MixHex("#000000", "#ffffff", 0.5), "#808080");
 }
 
 DAZZLE_TEST(updater_ui_appearance_is_validated_and_independent_of_preferences) {
@@ -1089,6 +1105,52 @@ DAZZLE_TEST(updater_ui_live_appearance_does_not_restart_or_redraw_a_check) {
   fixture.backend.Send(UiEventKind::kSecondary);
   fixture.runner->SetAppearance("light");
   EXPECT_EQ(fixture.backend.Appearances().size(), static_cast<size_t>(2));
+}
+
+DAZZLE_TEST(updater_ui_background_color_is_validated_and_independent_of_preferences) {
+  Fixture fixture;
+  EXPECT_EQ(fixture.runner->GetBackgroundColor(), "");
+  fixture.runner->SetBackgroundColor("#1e1E2e");
+  fixture.runner->ResetPreferences();
+  for (const auto* invalid : {"#abc", "123456", "#11223344", "#12345g", " #112233", "#abc;{}"}) {
+    fixture.runner->SetBackgroundColor(invalid);
+    EXPECT_EQ(fixture.runner->GetBackgroundColor(), "#1e1E2e");
+  }
+  fixture.runner->CheckForUpdatesInBackground();
+  EXPECT_EQ(fixture.backend.Last().background_color, "#1e1E2e");
+  fixture.backend.Send(UiEventKind::kSecondary);
+  fixture.runner->SetBackgroundColor("");
+  EXPECT_EQ(fixture.runner->GetBackgroundColor(), "");
+  fixture.runner->CheckForUpdates();
+  EXPECT_EQ(fixture.Settle().background_color, "");
+}
+
+DAZZLE_TEST(updater_ui_live_background_color_does_not_restart_or_redraw_a_check) {
+  Fixture fixture;
+  fixture.port.GateChecks();
+  fixture.runner->SetBackgroundColor("#1E1E2E");
+  fixture.runner->CheckForUpdates();
+  EXPECT_EQ(fixture.backend.Last().background_color, "#1E1E2E");
+  fixture.runner->SetBackgroundColor("#FDF6E3");
+  fixture.runner->SetBackgroundColor("#FDF6E3");
+  fixture.runner->SetBackgroundColor("invalid");
+  EXPECT_EQ(fixture.backend.BackgroundColors(), std::vector<std::string>{"#FDF6E3"});
+  EXPECT_EQ(fixture.backend.Draws(), 1);
+  fixture.port.Release();
+  EXPECT_EQ(fixture.Settle().background_color, "#FDF6E3");
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+
+  fixture.runner->SetBackgroundColor("");
+  EXPECT_EQ(fixture.backend.BackgroundColors(), (std::vector<std::string>{"#FDF6E3", ""}));
+  EXPECT_EQ(fixture.backend.Draws(), 2);
+  EXPECT_EQ(fixture.backend.Fronts(), 0);
+  EXPECT_EQ(fixture.backend.Hides(), 0);
+  fixture.backend.Send(UiEventKind::kPrimary);
+  EXPECT_EQ(fixture.Settle().background_color, "");
+  EXPECT_EQ(fixture.port.downloads.load(), 1);
+  fixture.backend.Send(UiEventKind::kSecondary);
+  fixture.runner->SetBackgroundColor("#242424");
+  EXPECT_EQ(fixture.backend.BackgroundColors().size(), static_cast<size_t>(2));
 }
 
 DAZZLE_TEST(updater_ui_store_update_opens_store_only_on_click_and_never_downloads_or_installs) {

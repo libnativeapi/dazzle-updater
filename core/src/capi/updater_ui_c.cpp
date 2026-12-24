@@ -86,6 +86,23 @@ char* dazzle_updater_ui_get_appearance(void) {
   }
 }
 
+void dazzle_updater_ui_set_background_color(const char* color) {
+  try {
+    dazzle_updater::UpdaterUI::GetInstance().SetBackgroundColor(std::string(color ? color : ""));
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_set_background_color");
+  }
+}
+
+char* dazzle_updater_ui_get_background_color(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::UpdaterUI::GetInstance().GetBackgroundColor());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_get_background_color");
+    return nullptr;
+  }
+}
+
 void dazzle_updater_ui_set_automatic_checks_enabled(bool enabled) {
   try {
     dazzle_updater::UpdaterUI::GetInstance().SetAutomaticChecksEnabled(enabled);

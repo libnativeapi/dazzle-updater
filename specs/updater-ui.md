@@ -61,6 +61,10 @@ class UpdaterUI {
   void SetAppearance(const std::string& appearance);
   std::string GetAppearance() const;
 
+  // 更新窗口的背景色。传入 #RRGGBB，空字符串恢复平台默认值。
+  void SetBackgroundColor(const std::string& color);
+  std::string GetBackgroundColor() const;
+
   // 用户是否同意自动检查更新：为 false 时 CheckForUpdatesInBackground() 什么都不做。
   // 用户在询问窗口里的回答、应用在自己的设置界面里的修改都落到这里；调用过 Set 就不再询问。
   void SetAutomaticChecksEnabled(bool enabled);
@@ -125,6 +129,24 @@ class UpdaterUI {
   次级文本、标题栏按钮与 DWM 窗口框架色；高对比度模式下沿用系统配色。
 - Linux 在非 Omarchy 且目标外观与当前 GTK 主题不一致时，仅向 `window.dazzle_updater` 注入浅/深色样式表；
   Omarchy 下当目标浅深色与当前调色板明暗相反时，派生对应明暗的调色板。
+
+## 背景色
+
+应用可随时调用 `UpdaterUI::GetInstance().SetBackgroundColor("#1E1E2E")`，为内置更新窗口指定背景色。
+颜色为 sRGB，必须包含 `#` 和六位十六进制数字，大小写均可。无效输入保留原值，传入空字符串恢复平台默认背景色。
+`GetBackgroundColor()` 返回设置的原值，跟随平台时返回空字符串（C ABI 返回 `NULL`）。
+
+该设置只在当前进程生效，不写入用户偏好，`ResetPreferences()` 不会清除它，也不修改宿主应用或系统的全局主题。
+已有窗口时，后端在 UI 线程原地更新背景色，不重新检查更新、不激活窗口，保留下载进度、焦点、滚动位置和文本选区。
+当外观为 `"system"` 时，控件和文字的浅深色会自动适配背景色明暗以保持可读性；通过 `SetAppearance()` 显式指定
+`"light"` 或 `"dark"` 时，控件与文字明暗以该设置为准。
+
+- macOS 设置 `NSWindow.backgroundColor`（结合透明标题栏覆盖整个窗口表面），并基于背景色派生更新说明卡片填充色；
+  外观为 `"system"` 时按背景色明暗自动切换对应的 `NSAppearance`（并保留“增强对比度”外观）。
+- Windows 设置更新窗口根容器背景及派生的更新说明卡片背景与边框，并同步标题栏按钮、次级文本与 DWM 窗口框架色；
+  高对比度模式下沿用系统配色。
+- Linux 仅向 `window.dazzle_updater` 注入基于自定义背景色派生的窗口、标题栏、按钮与更新说明区域样式；
+  Omarchy 下覆盖调色板背景并同步派生下沉背景、次级前景色与选区色。
 
 ## 用户偏好
 

@@ -62,6 +62,9 @@ class UiRunner {
   void SetAppearance(const std::string& appearance);
   std::string GetAppearance() const;
 
+  void SetBackgroundColor(const std::string& color);
+  std::string GetBackgroundColor() const;
+
   void SetAutomaticChecksEnabled(bool enabled);
   bool IsAutomaticChecksEnabled() const;
   void SetAutomaticDownloadsEnabled(bool enabled);
@@ -124,6 +127,7 @@ class UiRunner {
   std::string app_name_;  // "" means the platform's own name
   std::string accent_color_;
   std::string appearance_;  // "" means "system"
+  std::string background_color_;
   bool automatic_downloads_allowed_ = true;
   /// Read from the platform's store on first use, then held; `mutable` because the
   /// const getters are the ones that may be the first to ask (see LoadPreferencesLocked).

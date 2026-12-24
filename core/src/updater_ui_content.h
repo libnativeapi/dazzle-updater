@@ -24,6 +24,7 @@ struct ContentInput {
   std::string app_name;
   std::string accent_color;
   std::string appearance;
+  std::string background_color;
   std::string current_version;
   std::string update_version;
   std::string update_display_version;

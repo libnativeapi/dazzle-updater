@@ -184,6 +184,12 @@ external void dazzle_updater_ui_set_appearance(Pointer<Char> appearance);
 @Native<Pointer<Char> Function()>()
 external Pointer<Char> dazzle_updater_ui_get_appearance();
 
+@Native<Void Function(Pointer<Char>)>()
+external void dazzle_updater_ui_set_background_color(Pointer<Char> color);
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_ui_get_background_color();
+
 @Native<Void Function(Bool)>()
 external void dazzle_updater_ui_set_automatic_checks_enabled(bool enabled);
 

@@ -18,6 +18,7 @@ class NoUiBackend final : public UiBackend {
   void Draw(const UiContent&) override {}
   void UpdateAccentColor(const std::string&) override {}
   void UpdateAppearance(const std::string&) override {}
+  void UpdateBackgroundColor(const std::string&) override {}
   void Hide() override {}
   void BringToFront() override {}
   void QuitApplication() override {}

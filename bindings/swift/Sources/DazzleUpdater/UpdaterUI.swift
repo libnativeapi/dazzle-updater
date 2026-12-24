@@ -128,6 +128,35 @@ public final class UpdaterUI: Sendable {
         set { (newValue ?? "").withCString { appearancePointer in dazzle_updater_ui_set_appearance(appearancePointer) } }
     }
 
+    /// Get the configured background colour.
+    ///
+    /// Returns the `#RRGGBB` value set with `backgroundColor`, or "" for the platform default.
+    ///
+    /// Set the background colour of the built-in update windows.
+    ///
+    /// Changes apply to open windows on the UI thread and to future windows.
+    /// This setting is local to the process and leaves the host theme alone.
+    /// Use an sRGB colour in `#RRGGBB` format or an empty string to restore the platform
+    /// default. Invalid colours leave the previous setting unchanged.
+    ///
+    /// When appearance is `"system"`, controls and text adapt their light/dark polarity to
+    /// the configured background colour so they remain legible; an explicit `"light"` or
+    /// `"dark"` set with `appearance` takes precedence for control contrast.
+    ///
+    /// Platform availability:
+    /// macOS: ✅ (AppKit window background, release-notes surface, and matching light/dark appearance when appearance is `"system"`)
+    /// Windows: ✅ (WinUI 3 page and release-notes card backgrounds, caption buttons and DWM frame outside high contrast)
+    /// Linux: ✅ (GTK 4 / Omarchy window, header bar, and release-notes surface stylesheet)
+    /// iOS: ❌ (no built-in windows)
+    /// Android: ❌ (no built-in windows)
+    /// OHOS: ❌ (no built-in windows)
+    ///
+    /// An empty string comes back as `nil`.
+    public var backgroundColor: String? {
+        get { takeCString(dazzle_updater_ui_get_background_color()) }
+        set { (newValue ?? "").withCString { colorPointer in dazzle_updater_ui_set_background_color(colorPointer) } }
+    }
+
     /// Whether the user agreed to automatic update checks.
     ///
     /// Returns true when the user (or the application) said yes.

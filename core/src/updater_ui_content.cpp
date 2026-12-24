@@ -126,6 +126,7 @@ UiContent BuildContent(const ContentInput& input) {
   content.state = input.state;
   content.accent_color = input.accent_color;
   content.appearance = input.appearance;
+  content.background_color = input.background_color;
 
   switch (input.state) {
     case UiState::kChecking:

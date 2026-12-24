@@ -72,6 +72,8 @@ extern "C" {
     pub fn dazzle_updater_ui_get_accent_color() -> *mut c_char;
     pub fn dazzle_updater_ui_set_appearance(appearance: *const c_char);
     pub fn dazzle_updater_ui_get_appearance() -> *mut c_char;
+    pub fn dazzle_updater_ui_set_background_color(color: *const c_char);
+    pub fn dazzle_updater_ui_get_background_color() -> *mut c_char;
     pub fn dazzle_updater_ui_set_automatic_checks_enabled(enabled: bool);
     pub fn dazzle_updater_ui_is_automatic_checks_enabled() -> bool;
     pub fn dazzle_updater_ui_set_automatic_downloads_enabled(enabled: bool);

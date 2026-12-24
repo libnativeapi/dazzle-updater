@@ -324,11 +324,12 @@ func TestUpdaterUIConfiguration(t *testing.T) {
 	}
 	// These settings are in-memory; do not change the user's persisted preferences
 	// or open native windows from a Go test process without a UI event loop.
-	name, accent, appearance, allowed := ui.AppName(), ui.AccentColor(), ui.Appearance(), ui.IsAutomaticDownloadsAllowed()
+	name, accent, appearance, background, allowed := ui.AppName(), ui.AccentColor(), ui.Appearance(), ui.BackgroundColor(), ui.IsAutomaticDownloadsAllowed()
 	t.Cleanup(func() {
 		ui.SetAppName(name)
 		ui.SetAccentColor(accent)
 		ui.SetAppearance(appearance)
+		ui.SetBackgroundColor(background)
 		ui.SetAutomaticDownloadsAllowed(allowed)
 	})
 	ui.SetAppName("示例 Go App")
@@ -348,6 +349,15 @@ func TestUpdaterUIConfiguration(t *testing.T) {
 	ui.SetAppearance("")
 	if ui.Appearance() != "system" {
 		t.Fatal("empty appearance did not restore system")
+	}
+	ui.SetBackgroundColor("#1E1E2E")
+	ui.SetBackgroundColor("invalid")
+	if ui.BackgroundColor() != "#1E1E2E" {
+		t.Fatal("invalid background replaced the configured colour")
+	}
+	ui.SetBackgroundColor("")
+	if ui.BackgroundColor() != "" {
+		t.Fatal("empty background did not restore default")
 	}
 	ui.SetAutomaticDownloadsAllowed(false)
 	if ui.IsAutomaticDownloadsAllowed() || ui.IsAutomaticDownloadsEnabled() {

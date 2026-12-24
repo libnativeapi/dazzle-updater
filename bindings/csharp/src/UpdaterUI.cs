@@ -177,6 +177,46 @@ public sealed class UpdaterUI
     }
 
     /// <summary>
+    /// Get the configured background colour.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the <c>#RRGGBB</c> value set with <c>BackgroundColor</c>, or "" for the platform default.
+    /// </para>
+    /// <para>
+    /// Set the background colour of the built-in update windows.
+    /// </para>
+    /// <para>
+    /// Changes apply to open windows on the UI thread and to future windows.
+    /// This setting is local to the process and leaves the host theme alone.
+    /// Use an sRGB colour in <c>#RRGGBB</c> format or an empty string to restore the platform
+    /// default. Invalid colours leave the previous setting unchanged.
+    /// </para>
+    /// <para>
+    /// When appearance is <c>"system"</c>, controls and text adapt their light/dark polarity to
+    /// the configured background colour so they remain legible; an explicit <c>"light"</c> or
+    /// <c>"dark"</c> set with <c>Appearance</c> takes precedence for control contrast.
+    /// </para>
+    /// <para>
+    /// Platform availability:
+    /// macOS: ✅ (AppKit window background, release-notes surface, and matching light/dark appearance when appearance is <c>"system"</c>)
+    /// Windows: ✅ (WinUI 3 page and release-notes card backgrounds, caption buttons and DWM frame outside high contrast)
+    /// Linux: ✅ (GTK 4 / Omarchy window, header bar, and release-notes surface stylesheet)
+    /// iOS: ❌ (no built-in windows)
+    /// Android: ❌ (no built-in windows)
+    /// OHOS: ❌ (no built-in windows)
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? BackgroundColor
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_ui_get_background_color());
+        set => NativeMethods.dazzle_updater_ui_set_background_color(CString.TruncateAtNul(value));
+    }
+
+    /// <summary>
     /// Whether the user agreed to automatic update checks.
     /// </summary>
     /// <remarks>

@@ -23,6 +23,18 @@ fn appearance_round_trips_and_resets() {
     assert_eq!(ui.appearance().as_deref(), Some("system"));
 }
 
+#[test]
+fn background_color_round_trips_and_resets() {
+    let ui = UpdaterUI::instance();
+    assert_eq!(ui.background_color(), None);
+    ui.set_background_color("#1E1E2E");
+    assert_eq!(ui.background_color().as_deref(), Some("#1E1E2E"));
+    ui.set_background_color("invalid");
+    assert_eq!(ui.background_color().as_deref(), Some("#1E1E2E"));
+    ui.set_background_color("");
+    assert_eq!(ui.background_color(), None);
+}
+
 // Updater and ReleaseIndexSource are process-wide and tests run in parallel, so every
 // check that mutates them lives in this one test.
 #[test]

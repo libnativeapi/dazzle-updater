@@ -155,6 +155,41 @@ func (*UpdaterUI) SetAppearance(appearance string) {
 	C.dazzle_updater_ui_set_appearance(cArg0)
 }
 
+// BackgroundColor: Get the configured background colour.
+//
+// Returns the `#RRGGBB` value set with `SetBackgroundColor()`, or "" for the platform default.
+//
+// An empty string comes back as `""`.
+func (*UpdaterUI) BackgroundColor() string {
+	return takeCString(C.dazzle_updater_ui_get_background_color())
+}
+
+// SetBackgroundColor: Set the background colour of the built-in update windows.
+//
+// Changes apply to open windows on the UI thread and to future windows.
+// This setting is local to the process and leaves the host theme alone.
+// Use an sRGB colour in `#RRGGBB` format or an empty string to restore the platform
+// default. Invalid colours leave the previous setting unchanged.
+//
+// When appearance is `"system"`, controls and text adapt their light/dark polarity to
+// the configured background colour so they remain legible; an explicit `"light"` or
+// `"dark"` set with `SetAppearance()` takes precedence for control contrast.
+//
+// - `color`: The background colour to use.
+//
+// Platform availability:
+// macOS: ✅ (AppKit window background, release-notes surface, and matching light/dark appearance when appearance is `"system"`)
+// Windows: ✅ (WinUI 3 page and release-notes card backgrounds, caption buttons and DWM frame outside high contrast)
+// Linux: ✅ (GTK 4 / Omarchy window, header bar, and release-notes surface stylesheet)
+// iOS: ❌ (no built-in windows)
+// Android: ❌ (no built-in windows)
+// OHOS: ❌ (no built-in windows)
+func (*UpdaterUI) SetBackgroundColor(color string) {
+	cArg0 := toCString(color)
+	defer freeCString(cArg0)
+	C.dazzle_updater_ui_set_background_color(cArg0)
+}
+
 // IsAutomaticChecksEnabled: Whether the user agreed to automatic update checks.
 //
 // Returns true when the user (or the application) said yes.

@@ -30,6 +30,19 @@ public class UpdaterTests
     }
 
     [Fact]
+    public void BackgroundColorRoundTripsAndResets()
+    {
+        var ui = UpdaterUI.Instance;
+        Assert.Null(ui.BackgroundColor);
+        ui.BackgroundColor = "#1E1E2E";
+        Assert.Equal("#1E1E2E", ui.BackgroundColor);
+        ui.BackgroundColor = "invalid";
+        Assert.Equal("#1E1E2E", ui.BackgroundColor);
+        ui.BackgroundColor = null;
+        Assert.Null(ui.BackgroundColor);
+    }
+
+    [Fact]
     public void SourceDefaultsToTheReleaseIndexAndRoundTrips()
     {
         var updater = Updater.Instance;

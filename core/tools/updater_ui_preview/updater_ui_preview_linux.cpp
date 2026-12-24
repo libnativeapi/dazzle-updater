@@ -207,6 +207,12 @@ UiRunner* NewRunner() {
   if (const char* accent = std::getenv("DAZZLE_PREVIEW_ACCENT")) {
     runner->SetAccentColor(accent);
   }
+  if (const char* appearance = std::getenv("DAZZLE_PREVIEW_APPEARANCE")) {
+    runner->SetAppearance(appearance);
+  }
+  if (const char* background = std::getenv("DAZZLE_PREVIEW_BACKGROUND")) {
+    runner->SetBackgroundColor(background);
+  }
   return runner;
 }
 

@@ -229,11 +229,13 @@ final class UpdaterTests: XCTestCase {
         let name = ui.appName
         let accent = ui.accentColor
         let appearance = ui.appearance
+        let background = ui.backgroundColor
         let allowed = ui.isAutomaticDownloadsAllowed
         defer {
             ui.appName = name
             ui.accentColor = accent
             ui.appearance = appearance
+            ui.backgroundColor = background
             ui.isAutomaticDownloadsAllowed = allowed
         }
         // Only in-memory settings: do not write preferences or open native windows.
@@ -252,6 +254,12 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(ui.appearance, "light")
         ui.appearance = nil
         XCTAssertEqual(ui.appearance, "system")
+        XCTAssertNil(ui.backgroundColor)
+        ui.backgroundColor = "#1E1E2E"
+        ui.backgroundColor = "invalid"
+        XCTAssertEqual(ui.backgroundColor, "#1E1E2E")
+        ui.backgroundColor = nil
+        XCTAssertNil(ui.backgroundColor)
         XCTAssertFalse(ui.isVisible)
         ui.isAutomaticDownloadsAllowed = false
         XCTAssertFalse(ui.isAutomaticDownloadsAllowed)

@@ -133,6 +133,25 @@ std::string UiRunner::GetAppearance() const {
   return appearance_.empty() ? std::string("system") : appearance_;
 }
 
+void UiRunner::SetBackgroundColor(const std::string& color) {
+  if (!color.empty() && !IsHexColor(color)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (background_color_ == color) {
+    return;
+  }
+  background_color_ = color;
+  if (visible_) {
+    backend_.UpdateBackgroundColor(color);
+  }
+}
+
+std::string UiRunner::GetBackgroundColor() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return background_color_;
+}
+
 void UiRunner::SetAutomaticChecksEnabled(bool enabled) {
   std::lock_guard<std::mutex> lock(mutex_);
   LoadPreferencesLocked();
@@ -547,6 +566,7 @@ UiContent UiRunner::ContentLocked(UiState state) const {
   input.app_name = AppNameLocked();
   input.accent_color = accent_color_;
   input.appearance = appearance_;
+  input.background_color = background_color_;
   input.current_version = port_.GetCurrentVersion();
   input.update_version = port_.GetUpdateVersion();
   input.update_display_version = port_.GetUpdateDisplayVersion();

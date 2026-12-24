@@ -191,6 +191,12 @@ internal static partial class NativeMethods
     [LibraryImport(Library)]
     internal static partial nint dazzle_updater_ui_get_appearance();
 
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void dazzle_updater_ui_set_background_color(string? color);
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_ui_get_background_color();
+
     [LibraryImport(Library)]
     internal static partial void dazzle_updater_ui_set_automatic_checks_enabled([MarshalAs(UnmanagedType.U1)] bool enabled);
 

@@ -115,6 +115,7 @@ bool ShowPreview(int index, UiRunner& runner) {
   input.accent_color = runner.GetAccentColor();
   const std::string appearance = runner.GetAppearance();
   input.appearance = appearance == "system" ? std::string() : appearance;
+  input.background_color = runner.GetBackgroundColor();
   input.current_version = "1.0.0";
   input.update_version = "2.0.0";
   input.show_automatic_downloads = variant != "store";

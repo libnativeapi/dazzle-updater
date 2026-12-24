@@ -57,6 +57,12 @@ void UpdaterUI::SetAppearance(const std::string& appearance) {
 
 std::string UpdaterUI::GetAppearance() const { return Runner().GetAppearance(); }
 
+void UpdaterUI::SetBackgroundColor(const std::string& color) {
+  Runner().SetBackgroundColor(color);
+}
+
+std::string UpdaterUI::GetBackgroundColor() const { return Runner().GetBackgroundColor(); }
+
 void UpdaterUI::SetAutomaticChecksEnabled(bool enabled) {
   Runner().SetAutomaticChecksEnabled(enabled);
 }

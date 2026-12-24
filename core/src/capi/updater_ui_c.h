@@ -60,6 +60,19 @@ void dazzle_updater_ui_set_appearance(const char* appearance);
 DAZZLE_EXPORT
 char* dazzle_updater_ui_get_appearance(void);
 
+/// Set the background colour of the built-in update windows.
+///
+/// String parameters accept NULL as an empty string.
+DAZZLE_EXPORT
+void dazzle_updater_ui_set_background_color(const char* color);
+
+/// Get the configured background colour.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_ui_get_background_color(void);
+
 /// Whether updates may be checked for automatically.
 DAZZLE_EXPORT
 void dazzle_updater_ui_set_automatic_checks_enabled(bool enabled);

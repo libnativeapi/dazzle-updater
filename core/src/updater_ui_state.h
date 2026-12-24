@@ -88,8 +88,9 @@ struct UiContent {
   UiState state = UiState::kChecking;
   UiWindow window = UiWindow::kNone;
 
-  std::string accent_color;  // #RRGGBB, or empty for the platform theme
-  std::string appearance;    // "light", "dark", or empty for system/platform default
+  std::string accent_color;      // #RRGGBB, or empty for the platform theme
+  std::string appearance;        // "light", "dark", or empty for system/platform default
+  std::string background_color;  // #RRGGBB, or empty for the platform default
   std::string window_title;
   std::string heading;        // the bold line
   std::string detail;         // the small line under it
@@ -148,6 +149,10 @@ class UiBackend {
   /// Switch the current window's light/dark appearance in place, ordered with Draw and
   /// Hide. Leave focus, scroll position and progress alone, and never open a window.
   virtual void UpdateAppearance(const std::string& appearance) = 0;
+
+  /// Recolour the current window's background surface in place, ordered with Draw and
+  /// Hide. Leave focus, scroll position and progress alone, and never open a window.
+  virtual void UpdateBackgroundColor(const std::string& color) = 0;
 
   /// Closes the window on screen, if any.
   virtual void Hide() = 0;

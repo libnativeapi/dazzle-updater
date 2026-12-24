@@ -10,6 +10,17 @@ void main() {
     expect(ui.accentColor, isNull);
   });
 
+  test('the update window background colour round-trips and resets', () {
+    final ui = UpdaterUI.instance;
+    expect(ui.backgroundColor, isNull);
+    ui.backgroundColor = '#1E1E2E';
+    expect(ui.backgroundColor, '#1E1E2E');
+    ui.backgroundColor = 'invalid';
+    expect(ui.backgroundColor, '#1E1E2E');
+    ui.backgroundColor = null;
+    expect(ui.backgroundColor, isNull);
+  });
+
   test('the source defaults to the release index and round-trips', () {
     final updater = Updater.instance;
     updater.source = null;

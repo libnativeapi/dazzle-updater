@@ -78,9 +78,12 @@ NSProgressIndicator* g_progress = nil;
 NSButton* g_checkbox = nil;
 NSButton* g_default_button = nil;
 NSButton* g_notes_link = nil;
+NSBox* g_notes_box = nil;
 NSTextView* g_notes_view = nil;
 NSDictionary* g_default_link_attributes = nil;
 NSString* g_notes_url = nil;               // the "View Release Notes" link's target
+std::string g_appearance;
+std::string g_background_color;
 BOOL g_ignoring_close = NO;                // a close we asked for is not the user's
 std::function<void(const UiEvent&)> g_sink;
 
@@ -98,7 +101,7 @@ NSString* ToNSString(const std::string& value) {
   return [NSString stringWithUTF8String:value.c_str()];
 }
 
-NSColor* AccentColor(const std::string& hex) {
+NSColor* HexColor(const std::string& hex) {
   using dazzle_updater::internal::HexChannel;
   if (hex.empty()) {
     return nil;
@@ -108,6 +111,8 @@ NSColor* AccentColor(const std::string& hex) {
                               blue:HexChannel(hex, 2) / 255.0
                              alpha:1];
 }
+
+NSColor* AccentColor(const std::string& hex) { return HexColor(hex); }
 
 NSAppearance* WindowAppearance(const std::string& appearance) {
   const BOOL high_contrast =
@@ -125,6 +130,28 @@ NSAppearance* WindowAppearance(const std::string& appearance) {
   return nil;
 }
 
+bool EffectiveDarkSurface(const std::string& appearance, const std::string& background_color) {
+  if (appearance == "dark") {
+    return true;
+  }
+  if (appearance == "light") {
+    return false;
+  }
+  return !background_color.empty() && dazzle_updater::internal::IsHexDark(background_color);
+}
+
+NSAppearance* EffectiveWindowAppearance(const std::string& appearance,
+                                        const std::string& background_color) {
+  if (appearance == "light" || appearance == "dark") {
+    return WindowAppearance(appearance);
+  }
+  if (!background_color.empty()) {
+    return WindowAppearance(dazzle_updater::internal::IsHexDark(background_color) ? "dark"
+                                                                                  : "light");
+  }
+  return nil;
+}
+
 void ForgetViews() {
   [g_progress stopAnimation:nil];
   g_heading = nil;
@@ -134,6 +161,7 @@ void ForgetViews() {
   g_checkbox = nil;
   g_default_button = nil;
   g_notes_link = nil;
+  g_notes_box = nil;
   g_notes_view = nil;
   g_default_link_attributes = nil;
   g_notes_url = nil;
@@ -692,6 +720,7 @@ NSView* MakeNotesBox(const UiContent& content, id target) {
   box.contentView.wantsLayer = YES;
   box.contentView.layer.masksToBounds = YES;
   box.contentView.layer.cornerRadius = kNotesRadius - kNotesBorder;
+  g_notes_box = box;
 
   NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:box.contentView.bounds];
   scroll.hasVerticalScroller = YES;
@@ -1073,14 +1102,38 @@ void ApplyAccentOnMain(NSColor* accent) {
   }
 }
 
-void ApplyAppearanceOnMain(const std::string& appearance) {
-  if (g_window == nil) {
+void ApplySurfaceToWindow(NSWindow* window) {
+  if (window == nil) {
     return;
   }
-  g_window.appearance = WindowAppearance(appearance);
+  window.appearance = EffectiveWindowAppearance(g_appearance, g_background_color);
+  if (g_background_color.empty()) {
+    window.backgroundColor = [NSColor windowBackgroundColor];
+    if (g_notes_box != nil) {
+      g_notes_box.fillColor = [NSColor textBackgroundColor];
+    }
+  } else {
+    const bool dark = EffectiveDarkSurface(g_appearance, g_background_color);
+    window.backgroundColor = HexColor(g_background_color);
+    if (g_notes_box != nil) {
+      const std::string card =
+          dazzle_updater::internal::MixHex(g_background_color, "#ffffff", dark ? 0.05 : 0.55);
+      g_notes_box.fillColor = HexColor(card);
+    }
+  }
   if (g_progress != nil) {
     g_progress.needsDisplay = YES;
   }
+}
+
+void ApplyAppearanceOnMain(const std::string& appearance) {
+  g_appearance = appearance;
+  ApplySurfaceToWindow(g_window);
+}
+
+void ApplyBackgroundColorOnMain(const std::string& color) {
+  g_background_color = color;
+  ApplySurfaceToWindow(g_window);
 }
 
 void ActivateApplication() {
@@ -1101,6 +1154,8 @@ void DrawOnMain(const UiContent& content) {
   // A command-line tool has no NSApplication until something asks for one; an application
   // has had one since it started.
   [NSApplication sharedApplication];
+  g_appearance = content.appearance;
+  g_background_color = content.background_color;
 
   const bool have_window = g_window != nil;
   const bool same_window =
@@ -1108,7 +1163,7 @@ void DrawOnMain(const UiContent& content) {
 
   if (same_window) {
     SyncWindowControls(g_window, content);
-    g_window.appearance = WindowAppearance(content.appearance);
+    ApplySurfaceToWindow(g_window);
   }
   if (same_window && g_state == content.state) {
     // The same state again: a progress tick, or the check box. Only the values change, so
@@ -1160,6 +1215,7 @@ void DrawOnMain(const UiContent& content) {
     }
     [g_window setContentSize:size];
     g_window.contentView = root;
+    ApplySurfaceToWindow(g_window);
     [g_window makeKeyAndOrderFront:nil];
     ActivateApplication();
     return;
@@ -1181,7 +1237,6 @@ void DrawOnMain(const UiContent& content) {
                                     backing:NSBackingStoreBuffered
                                       defer:NO];
   SyncWindowControls(window, content);
-  window.appearance = WindowAppearance(content.appearance);
   // Blend the native title bar into the content without changing the content rect.
   window.titlebarAppearsTransparent = YES;
   if (content.window == UiWindow::kUpdateAvailable) {
@@ -1196,6 +1251,7 @@ void DrawOnMain(const UiContent& content) {
     window.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
   }
   window.contentView = root;
+  ApplySurfaceToWindow(window);
   [window setContentSize:size];
   if (content.resizable) {
     [window setContentMinSize:minimum];
@@ -1262,6 +1318,13 @@ class MacUiBackend final : public UiBackend {
     const std::string copy = appearance;
     dispatch_async(dispatch_get_main_queue(), ^{
       ApplyAppearanceOnMain(copy);
+    });
+  }
+
+  void UpdateBackgroundColor(const std::string& color) override {
+    const std::string copy = color;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      ApplyBackgroundColorOnMain(copy);
     });
   }
 

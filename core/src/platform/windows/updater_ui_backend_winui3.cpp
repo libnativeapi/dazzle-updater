@@ -171,22 +171,36 @@ bool IsHighContrast() {
          (contrast.dwFlags & HCF_HIGHCONTRASTON);
 }
 
-xaml::ElementTheme RequestedThemeOf(const std::string& appearance) {
+winrt::Windows::UI::Color ColorFromHex(const std::string& hex) {
+  return winrt::Windows::UI::ColorHelper::FromArgb(
+      255, static_cast<uint8_t>(HexChannel(hex, 0)), static_cast<uint8_t>(HexChannel(hex, 1)),
+      static_cast<uint8_t>(HexChannel(hex, 2)));
+}
+
+xaml::ElementTheme RequestedThemeOf(const std::string& appearance,
+                                    const std::string& background_color = {}) {
   if (appearance == "light") {
     return xaml::ElementTheme::Light;
   }
   if (appearance == "dark") {
     return xaml::ElementTheme::Dark;
   }
+  if (!background_color.empty() && !IsHighContrast()) {
+    return IsHexDark(background_color) ? xaml::ElementTheme::Dark : xaml::ElementTheme::Light;
+  }
   return xaml::ElementTheme::Default;
 }
 
-bool EffectiveDark(const std::string& appearance, xaml::FrameworkElement const& root = nullptr) {
+bool EffectiveDark(const std::string& appearance, const std::string& background_color = {},
+                   xaml::FrameworkElement const& root = nullptr) {
   if (appearance == "dark") {
     return true;
   }
   if (appearance == "light") {
     return false;
+  }
+  if (!background_color.empty() && !IsHighContrast()) {
+    return IsHexDark(background_color);
   }
   if (root) {
     return root.ActualTheme() == xaml::ElementTheme::Dark;
@@ -292,6 +306,16 @@ media::Brush CardBackground(bool is_dark) {
 }
 media::Brush CardStroke(bool is_dark) {
   return ThemeBrush(L"CardStrokeColorDefaultBrush", 0xE5E5E5, 0x3D3D3D, is_dark);
+}
+media::Brush CustomPageBackground(const std::string& hex) {
+  return media::SolidColorBrush(ColorFromHex(hex));
+}
+media::Brush CustomCardBackground(const std::string& hex, bool is_dark) {
+  return media::SolidColorBrush(ColorFromHex(MixHex(hex, "#ffffff", is_dark ? 0.05 : 0.55)));
+}
+media::Brush CustomCardStroke(const std::string& hex, bool is_dark) {
+  return media::SolidColorBrush(
+      ColorFromHex(MixHex(hex, is_dark ? "#ffffff" : "#000000", is_dark ? 0.14 : 0.10)));
 }
 
 /// The IBufferByteAccess every WinRT buffer implements: the one way to write a
@@ -743,6 +767,7 @@ struct WindowState {
   controls::Grid root{nullptr};
   AccentBrushes accent;
   std::string appearance;
+  std::string background_color;
   std::vector<documents::Hyperlink> hyperlinks;
   controls::Grid layout{nullptr};
   controls::Grid update_header{nullptr};
@@ -824,7 +849,17 @@ class WinUi3Backend final : public UiBackend {
     Run([this, appearance] {
       for (auto* state : {&update_, &status_, &permission_}) {
         if (state->window) {
-          ApplyAppearance(*state, appearance);
+          ApplyAppearance(*state, appearance, state->background_color);
+        }
+      }
+    });
+  }
+
+  void UpdateBackgroundColor(const std::string& color) override {
+    Run([this, color] {
+      for (auto* state : {&update_, &status_, &permission_}) {
+        if (state->window) {
+          ApplyAppearance(*state, state->appearance, color);
         }
       }
     });
@@ -1114,7 +1149,7 @@ class WinUi3Backend final : public UiBackend {
     // a dialog, not a tinted sheet of the wallpaper.
 
     // All three windows use the same draggable title bar and system caption buttons.
-    const bool initial_dark = EffectiveDark(content.appearance);
+    const bool initial_dark = EffectiveDark(content.appearance, content.background_color);
     auto bar = controls::Grid();
     bar.Height(kTitleBarHeight);
     bar.Padding(xaml::Thickness{12, 0, 12, 0});
@@ -1129,7 +1164,7 @@ class WinUi3Backend final : public UiBackend {
     ThemeCaptionButtons(state.window, initial_dark);
 
     auto root = controls::Grid();
-    root.RequestedTheme(RequestedThemeOf(content.appearance));
+    root.RequestedTheme(RequestedThemeOf(content.appearance, content.background_color));
     state.accent.Apply(root, content.accent_color);
     root.Background(PageBackground(initial_dark));
     root.RowDefinitions().Append(controls::RowDefinition());
@@ -1395,13 +1430,16 @@ class WinUi3Backend final : public UiBackend {
     }
 
     state.root.ActualThemeChanged([this, self](auto&&, auto&&) {
-      if (self->appearance.empty() && self->window) {
-        RunGuarded([this, self] { ApplyAppearance(*self, self->appearance); });
+      if (self->window && (self->appearance.empty() &&
+                           (self->background_color.empty() || IsHighContrast()))) {
+        RunGuarded([this, self] {
+          ApplyAppearance(*self, self->appearance, self->background_color);
+        });
       }
     });
 
     state.window.Content(state.root);
-    ApplyAppearance(state, content.appearance);
+    ApplyAppearance(state, content.appearance, content.background_color);
   }
 
   void ReportDefault(WindowState& state) {
@@ -1416,8 +1454,9 @@ class WinUi3Backend final : public UiBackend {
 
   /// The parts that change with a state, updated in place.
   void UpdateWindow(WindowState& state, const UiContent& content) {
-    if (state.appearance != content.appearance) {
-      ApplyAppearance(state, content.appearance);
+    if (state.appearance != content.appearance ||
+        state.background_color != content.background_color) {
+      ApplyAppearance(state, content.appearance, content.background_color);
     }
     state.closable = content.closable;
     state.window.Title(winrt::to_hstring(content.window_title));
@@ -1680,14 +1719,18 @@ class WinUi3Backend final : public UiBackend {
     }
   }
 
-  void ApplyAppearance(WindowState& state, const std::string& appearance) {
+  void ApplyAppearance(WindowState& state, const std::string& appearance,
+                       const std::string& background_color) {
     state.appearance = appearance;
+    state.background_color = background_color;
     if (!state.window || !state.root) {
       return;
     }
-    state.root.RequestedTheme(RequestedThemeOf(appearance));
-    const bool dark = EffectiveDark(appearance, state.root);
-    state.root.Background(PageBackground(dark));
+    state.root.RequestedTheme(RequestedThemeOf(appearance, background_color));
+    const bool dark = EffectiveDark(appearance, background_color, state.root);
+    const bool custom_bg = !background_color.empty() && !IsHighContrast();
+    state.root.Background(custom_bg ? CustomPageBackground(background_color)
+                                    : PageBackground(dark));
     if (state.title) {
       state.title.Foreground(SecondaryText(dark));
     }
@@ -1701,8 +1744,10 @@ class WinUi3Backend final : public UiBackend {
       state.status.Foreground(SecondaryText(dark));
     }
     if (state.notes) {
-      state.notes.Background(CardBackground(dark));
-      state.notes.BorderBrush(CardStroke(dark));
+      state.notes.Background(custom_bg ? CustomCardBackground(background_color, dark)
+                                       : CardBackground(dark));
+      state.notes.BorderBrush(custom_bg ? CustomCardStroke(background_color, dark)
+                                        : CardStroke(dark));
     }
     ThemeCaptionButtons(state.window, dark);
     ApplyWindowDwmDarkMode(state.window, dark);
