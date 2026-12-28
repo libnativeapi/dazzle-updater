@@ -5,7 +5,8 @@
 namespace dazzle_updater::internal::ui_layout {
 
 constexpr int kMargin = 20;  // sides and bottom
-constexpr int kTopPadding = 8;
+constexpr int kTopPadding = 8;  // below a blended/transparent title bar (macOS, Windows)
+constexpr int kHeaderBarTopPadding = kMargin;  // below a separated GTK header bar
 constexpr int kUndecoratedTopPadding = 12;
 // Visible icon bounds. Native icon canvases can include transparent padding.
 constexpr int kIconSize = 52;

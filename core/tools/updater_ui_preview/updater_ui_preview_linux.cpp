@@ -119,6 +119,8 @@ class ScriptedPort final : public UpdaterPort {
   bool IsUpdateAvailable() const override { return check_ok && has_update; }
   std::string GetUpdateVersion() const override { return has_update ? version : std::string(); }
   std::string GetUpdateDisplayVersion() const override { return display_version; }
+  std::string GetUpdateDistribution() const override { return "standalone"; }
+  std::string GetUpdateAction() const override { return "install"; }
   std::string GetUpdateReleaseNotes() const override { return notes; }
   std::string GetUpdateReleaseNotesUrl() const override { return notes_url; }
   int64_t GetUpdateSize() const override { return size; }
@@ -144,6 +146,8 @@ class ScriptedPort final : public UpdaterPort {
     }
     return install_ok;
   }
+  bool OpenUpdateStore() override { return false; }
+  std::string GetDistribution() const override { return "standalone"; }
   std::string GetErrorCode() const override { return error_code; }
   std::string GetErrorMessage() const override { return error_message; }
   std::string GetCurrentVersion() const override { return current_version; }
