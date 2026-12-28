@@ -415,3 +415,50 @@ DAZZLE_TEST(updater_ui_content_words_store_distributions_and_hides_auto_download
   EXPECT_EQ(BuildContent(store_err).heading, "打开应用商店时出错");
   EXPECT_EQ(BuildContent(store_err).detail, "未配置有效的应用商店页面地址。请稍后再试，或联系开发者。");
 }
+
+DAZZLE_TEST(updater_ui_content_aligns_build_metadata_in_available_detail) {
+  // When the displayed update version omits +build, strip +build from the current version.
+  ContentInput marketing = Input(UiState::kAvailable);
+  marketing.current_version = "1.0.0+25";
+  marketing.update_version = "1.1.0+30";
+  marketing.update_display_version = "1.1.0";
+  EXPECT_EQ(BuildContent(marketing).detail, "New version 1.1.0 · Current version 1.0.0");
+
+  marketing.strings = &Chinese();
+  EXPECT_EQ(BuildContent(marketing).detail, "最新版本 1.1.0，当前版本 1.0.0。");
+
+  // Pre-release identifiers are preserved while build metadata is stripped.
+  ContentInput prerelease = Input(UiState::kAvailable);
+  prerelease.current_version = "1.0.0-dev.6+27";
+  prerelease.update_version = "1.0.0-dev.7";
+  prerelease.update_display_version = "1.0.0-dev.7";
+  EXPECT_EQ(BuildContent(prerelease).detail,
+            "New version 1.0.0-dev.7 · Current version 1.0.0-dev.6");
+
+  // When the displayed update version includes +build, keep +build on both sides.
+  ContentInput build_upgrade = Input(UiState::kAvailable);
+  build_upgrade.current_version = "1.0.0+25";
+  build_upgrade.update_version = "1.0.0+26";
+  build_upgrade.update_display_version = "1.0+26";
+  EXPECT_EQ(BuildContent(build_upgrade).detail, "New version 1.0+26 · Current version 1.0.0+25");
+
+  ContentInput newer_with_build = Input(UiState::kAvailable);
+  newer_with_build.current_version = "1.0.0+25";
+  newer_with_build.update_version = "1.1.0+30";
+  newer_with_build.update_display_version = "1.1.0+30";
+  EXPECT_EQ(BuildContent(newer_with_build).detail,
+            "New version 1.1.0+30 · Current version 1.0.0+25");
+
+  // Never strip +build if doing so would make current and update versions look equal.
+  ContentInput same_base = Input(UiState::kAvailable);
+  same_base.current_version = "1.0.0+25";
+  same_base.update_version = "1.0.0+26";
+  same_base.update_display_version = "1.0";
+  EXPECT_EQ(BuildContent(same_base).detail, "New version 1.0 · Current version 1.0.0+25");
+
+  // UpToDate keeps the raw current version (no second version to align with).
+  ContentInput up_to_date = Input(UiState::kUpToDate);
+  up_to_date.current_version = "1.0.0+25";
+  EXPECT_EQ(BuildContent(up_to_date).detail,
+            "Test App 1.0.0+25 is currently the newest version available.");
+}
