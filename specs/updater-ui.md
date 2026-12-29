@@ -265,6 +265,7 @@ stateDiagram-v2
   - 主按钮文案按分发平台显示：**前往 App Store 更新**（`Update in App Store`）、**前往 Microsoft Store 更新**（`Update in Microsoft Store`）或 **在 TestFlight 中查看**（`View in TestFlight`）。
   - 手动检查与后台检查均只显示 Available 窗口，不自动下载，也不自动打开商店；必须等待用户点击主按钮才调用 `Updater::OpenUpdateStore()`。
   - 打开商店成功后关闭窗口，不退出应用，也不标记安装成功；打开失败（如目标缺失、非法或系统无法打开）时切到 Error 状态，标题为"打开应用商店时出错"（`An error occurred while opening the store.`）。
+- Available 状态的当前版本展示与新版本对齐：当新版本展示（`GetUpdateDisplayVersion()`）不含 `+<build>` 且去掉当前版本的构建元数据后与新版本不同时，当前版本隐藏 `+<build>` 后缀；需要按构建号区分（如 TestFlight 同版本构建更新）或新版本展示本身带有 `+<build>` 时，两侧均保留构建号。UpToDate 仍原样显示当前版本。
 - 更新说明为空但有 `GetUpdateReleaseNotesUrl()` 时，UpdateAvailableWindow 显示"查看更新说明"链接，
   用系统浏览器打开，此时没有更新说明区域，窗口为固定大小。
 - Installing 状态没有按钮，窗口也不能关闭。

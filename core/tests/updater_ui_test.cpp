@@ -1264,7 +1264,9 @@ DAZZLE_TEST(macos_store_build_checks_only_the_index_and_waits_for_confirmation) 
     EXPECT_TRUE(prefs.Read().automatic_checks);
     EXPECT_TRUE(backend.LastState() == UiState::kAvailable);
     EXPECT_FALSE(backend.Last().checkbox.visible);
-    EXPECT_TRUE(backend.Last().detail.find(beta ? "1.0.0+26" : "2.0") != std::string::npos);
+    EXPECT_EQ(backend.Last().detail,
+              beta ? "New version 1.0.0+26 · Current version 1.0.0+25"
+                   : "New version 2.0 · Current version 1.0.0");
     EXPECT_TRUE(opened.empty());
     backend.Send(UiEventKind::kSecondary);
 

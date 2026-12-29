@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <vector>
 
+#include "version.h"
+
 namespace dazzle_updater {
 namespace internal {
 namespace {
@@ -11,6 +13,32 @@ namespace {
 /// makes before it shows the notes box.
 bool HasText(const std::string& value) {
   return value.find_first_not_of(" \t\r\n") != std::string::npos;
+}
+
+/// Aligns the displayed current version with the displayed update version in Available:
+/// omit `+build` metadata when the update display version omits it, unless stripping it
+/// would make the two versions look equivalent.
+std::string CurrentVersionForAvailable(const std::string& current_version,
+                                       const std::string& update_version) {
+  if (update_version.find('+') != std::string::npos) {
+    return current_version;
+  }
+  const size_t plus = current_version.find('+');
+  if (plus == std::string::npos || plus == 0) {
+    return current_version;
+  }
+  const std::string without_build = current_version.substr(0, plus);
+  if (!HasText(without_build) || without_build == update_version) {
+    return current_version;
+  }
+  Version current_parsed;
+  Version update_parsed;
+  if (Version::Parse(without_build, &current_parsed) &&
+      Version::Parse(update_version, &update_parsed) &&
+      current_parsed.CompareTo(update_parsed) == 0) {
+    return current_version;
+  }
+  return without_build;
 }
 
 void AddButton(UiContent* content, const std::string& label, UiEventKind event, bool is_default) {
@@ -145,8 +173,9 @@ UiContent BuildContent(const ContentInput& input) {
       content.window = UiWindow::kUpdateAvailable;
       content.window_title = Format(t.app_update, {app});
       content.heading = Format(downloaded ? t.downloaded_title : t.available_title, {app});
+      const std::string current = CurrentVersionForAvailable(input.current_version, version);
       content.detail = downloaded ? Format(t.downloaded_detail, {version})
-                                  : Format(t.available_detail, {version, input.current_version});
+                                  : Format(t.available_detail, {version, current});
       // Whitespace-only notes are no notes: the window shows the link, not an empty box.
       content.notes_markdown = HasText(input.release_notes) ? input.release_notes : std::string();
       if (!HasText(input.release_notes) && !input.release_notes_url.empty()) {
