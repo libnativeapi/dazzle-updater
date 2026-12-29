@@ -964,7 +964,7 @@ GtkWidget* MakeContentBox(int width) {
   }
   gtk_widget_set_margin_start(root, kMargin);
   gtk_widget_set_margin_end(root, kMargin);
-  gtk_widget_set_margin_top(root, OmarchyActive() ? kUndecoratedTopPadding : kTopPadding);
+  gtk_widget_set_margin_top(root, OmarchyActive() ? kUndecoratedTopPadding : kHeaderBarTopPadding);
   gtk_widget_set_margin_bottom(root, kMargin);
   return root;
 }
