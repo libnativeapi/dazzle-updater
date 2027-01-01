@@ -313,7 +313,14 @@ bool InstallDownloadedUpdate(const std::string& downloaded_path, const std::stri
     return false;
   };
 
-  const std::wstring path = Widen(downloaded_path);
+  // Normalize forward slashes from cross-platform cache paths to backslashes: Win32 file
+  // APIs tolerate '/', but msiexec.exe rejects '/' in package paths with MSI error 1324.
+  std::wstring path = Widen(downloaded_path);
+  for (wchar_t& ch : path) {
+    if (ch == L'/') {
+      ch = L'\\';
+    }
+  }
   if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
     return fail("installer", "the downloaded installer is missing");
   }

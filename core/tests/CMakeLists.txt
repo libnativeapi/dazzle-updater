@@ -90,11 +90,14 @@ if(TARGET dazzle_updater_cli)
 endif()
 
 # A stand-in for the `dazzle_updater sign` command specs/updater.md plans: it signs a package the
-# way a release would, with the same Monocypher build the library verifies with. Both
+# way a release would, with the same Monocypher build the library verifies with. All
 # end-to-end install tests need it.
-if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
   add_executable(fixture_signer fixture_signer.cpp)
   target_link_libraries(fixture_signer PRIVATE dazzle_updater)
+  if(WIN32)
+    target_link_libraries(fixture_signer PRIVATE bcrypt)
+  endif()
 endif()
 
 if(APPLE)
@@ -114,4 +117,57 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "$<$<TARGET_EXISTS:updater_example>:$<TARGET_FILE:updater_example>>"
             "$<TARGET_FILE:fixture_signer>")
   set_tests_properties(dazzle_updater_linux_install_e2e PROPERTIES LABELS "e2e" TIMEOUT 180)
+endif()
+
+if(WIN32)
+  # Versioned copies of updater_example carrying Win32 VERSIONINFO resources (1.0.0 and
+  # 2.0.0) plus a self-contained silent EXE installer fixture. Normal unit tests
+  # (`dazzle_updater_tests`) do not depend on or invoke these targets.
+  set(APP_VERSION_COMMA "1,0,0,0")
+  set(APP_VERSION_STRING "1.0.0")
+  configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/windows_install_e2e/app_version.rc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/windows_e2e_app_v1.rc"
+    @ONLY)
+  add_executable(windows_e2e_app_v1
+    "${CMAKE_CURRENT_SOURCE_DIR}/../examples/updater_example/main.cpp"
+    "${CMAKE_CURRENT_BINARY_DIR}/windows_e2e_app_v1.rc")
+  target_link_libraries(windows_e2e_app_v1 PRIVATE dazzle_updater)
+
+  set(APP_VERSION_COMMA "2,0,0,0")
+  set(APP_VERSION_STRING "2.0.0")
+  configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/windows_install_e2e/app_version.rc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/windows_e2e_app_v2.rc"
+    @ONLY)
+  add_executable(windows_e2e_app_v2
+    "${CMAKE_CURRENT_SOURCE_DIR}/../examples/updater_example/main.cpp"
+    "${CMAKE_CURRENT_BINARY_DIR}/windows_e2e_app_v2.rc")
+  target_link_libraries(windows_e2e_app_v2 PRIVATE dazzle_updater)
+
+  add_executable(windows_e2e_exe_installer WIN32
+    "${CMAKE_CURRENT_SOURCE_DIR}/windows_install_e2e/exe_installer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/windows_install_e2e/exe_installer.rc")
+  target_link_libraries(windows_e2e_exe_installer PRIVATE kernel32 shell32)
+
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_EXECUTABLE)
+    set(DAZZLE_WINDOWS_E2E_PYTHON "${Python3_EXECUTABLE}")
+  else()
+    set(DAZZLE_WINDOWS_E2E_PYTHON "python")
+  endif()
+
+  # Opt-in Windows EXE + WiX MSI end-to-end install test:
+  #   ctest -C Release -R dazzle_updater_windows_install_e2e --output-on-failure
+  add_test(NAME dazzle_updater_windows_install_e2e
+    COMMAND "${DAZZLE_WINDOWS_E2E_PYTHON}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/windows_install_e2e/run_e2e.py"
+            --app-v1 "$<TARGET_FILE:windows_e2e_app_v1>"
+            --app-v2 "$<TARGET_FILE:windows_e2e_app_v2>"
+            --exe-installer "$<TARGET_FILE:windows_e2e_exe_installer>"
+            --signer "$<TARGET_FILE:fixture_signer>"
+            --wxs "${CMAKE_CURRENT_SOURCE_DIR}/windows_install_e2e/installer.wxs")
+  set_tests_properties(dazzle_updater_windows_install_e2e PROPERTIES
+    LABELS "e2e"
+    TIMEOUT 300)
 endif()
