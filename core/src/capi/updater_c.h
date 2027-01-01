@@ -226,6 +226,48 @@ bool dazzle_updater_is_update_downloaded(void);
 DAZZLE_EXPORT
 bool dazzle_updater_install_update(void);
 
+/// Verify the outcome of the previous install handoff on a new launch.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_verify_last_install(void);
+
+/// The status of the last recorded or verified install handoff.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_last_install_status(void);
+
+/// The version that was running before the last install handoff.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_last_install_from_version(void);
+
+/// The expected target version of the last install handoff.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_last_install_target_version(void);
+
+/// The error code recorded when `dazzle_updater_get_last_install_status()` is `"handoff-failed"`.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_last_install_error_code(void);
+
+/// The error message recorded when `dazzle_updater_get_last_install_status()` is `"handoff-failed"`.
+///
+/// Returns NULL for an empty string. Caller owns the returned string;
+/// free it with dazzle_free_c_str().
+DAZZLE_EXPORT
+char* dazzle_updater_get_last_install_error_message(void);
+
 /// Open the store or TestFlight page for the update found by the last check.
 DAZZLE_EXPORT
 bool dazzle_updater_open_update_store(void);

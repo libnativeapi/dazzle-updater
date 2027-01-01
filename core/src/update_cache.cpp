@@ -200,13 +200,23 @@ int64_t EffectivePartialMaxAgeSeconds() {
                                                 : kDefaultPartialMaxAgeSeconds;
 }
 
+AppCachePaths ComputeAppCachePaths(const std::string& base_directory,
+                                   const std::string& app_identity) {
+  AppCachePaths paths;
+  const std::string identity =
+      app_identity.empty() ? std::string("default-app") : app_identity;
+  const std::string app_hash = ComputeSha512Hex(identity).substr(0, 16);
+  const std::string app_scope = ExtractShortLabel(identity) + "-" + app_hash;
+  paths.app_dir = JoinPath(JoinPath(base_directory, "apps"), app_scope);
+  paths.app_lock_path = JoinPath(paths.app_dir, "update.lock");
+  paths.install_handoff_path = JoinPath(paths.app_dir, "install_handoff.json");
+  return paths;
+}
+
 AssetCachePaths ComputeAssetCachePaths(const std::string& base_directory,
                                        const AssetCacheDescriptor& descriptor) {
   AssetCachePaths paths;
-  const std::string identity =
-      descriptor.app_identity.empty() ? std::string("default-app") : descriptor.app_identity;
-  const std::string app_hash = ComputeSha512Hex(identity).substr(0, 16);
-  const std::string app_scope = ExtractShortLabel(identity) + "-" + app_hash;
+  const AppCachePaths app_paths = ComputeAppCachePaths(base_directory, descriptor.app_identity);
 
   const std::string asset_fingerprint =
       descriptor.version + "\n" + descriptor.channel + "\n" + descriptor.distribution + "\n" +
@@ -214,8 +224,8 @@ AssetCachePaths ComputeAssetCachePaths(const std::string& base_directory,
       descriptor.download_url + "\n" + descriptor.signature;
   paths.asset_key = ComputeSha512Hex(asset_fingerprint).substr(0, 32);
 
-  paths.app_dir = JoinPath(JoinPath(base_directory, "apps"), app_scope);
-  paths.app_lock_path = JoinPath(paths.app_dir, "update.lock");
+  paths.app_dir = app_paths.app_dir;
+  paths.app_lock_path = app_paths.app_lock_path;
   paths.assets_root = JoinPath(paths.app_dir, "assets");
   paths.asset_dir = JoinPath(paths.assets_root, paths.asset_key);
   paths.asset_lock_path = JoinPath(paths.asset_dir, "asset.lock");
@@ -226,6 +236,79 @@ AssetCachePaths ComputeAssetCachePaths(const std::string& base_directory,
   paths.part_meta_path = paths.part_path + ".meta";
   paths.metadata_path = JoinPath(paths.asset_dir, "staged.json");
   return paths;
+}
+
+bool WriteInstallHandoffRecord(const std::string& path, const InstallHandoffRecord& record,
+                               std::string* error) {
+  if (path.empty()) {
+    if (error != nullptr) {
+      *error = "empty install handoff path";
+    }
+    return false;
+  }
+  namespace fs = std::filesystem;
+  const fs::path parent = fs::u8path(path).parent_path();
+  if (!parent.empty()) {
+    std::error_code ec;
+    fs::create_directories(parent, ec);
+    if (ec) {
+      if (error != nullptr) {
+        *error = "cannot create install handoff directory: " + ec.message();
+      }
+      return false;
+    }
+  }
+  nlohmann::json doc = {
+      {"schema", 1},
+      {"appIdentity", record.app_identity},
+      {"installTarget", record.install_target},
+      {"fromVersion", record.from_version},
+      {"targetVersion", record.target_version},
+      {"format", record.format},
+      {"status", record.status},
+      {"errorCode", record.error_code},
+      {"errorMessage", record.error_message},
+      {"updatedAt", record.updated_at_epoch_sec},
+  };
+  return AtomicWriteJson(path, doc, error);
+}
+
+bool ReadInstallHandoffRecord(const std::string& path, InstallHandoffRecord* out) {
+  if (path.empty() || out == nullptr) {
+    return false;
+  }
+  std::ifstream stream(std::filesystem::u8path(path), std::ios::binary);
+  if (!stream) {
+    return false;
+  }
+  nlohmann::json doc = nlohmann::json::parse(stream, nullptr, /*allow_exceptions=*/false);
+  if (doc.is_discarded() || !doc.is_object() || doc.value("schema", 0) != 1) {
+    return false;
+  }
+  InstallHandoffRecord record;
+  record.app_identity = doc.value("appIdentity", std::string());
+  record.install_target = doc.value("installTarget", std::string());
+  record.from_version = doc.value("fromVersion", std::string());
+  record.target_version = doc.value("targetVersion", std::string());
+  record.format = doc.value("format", std::string());
+  record.status = doc.value("status", std::string());
+  record.error_code = doc.value("errorCode", std::string());
+  record.error_message = doc.value("errorMessage", std::string());
+  record.updated_at_epoch_sec = doc.value("updatedAt", static_cast<int64_t>(0));
+  if (record.status.empty() || record.target_version.empty()) {
+    return false;
+  }
+  *out = std::move(record);
+  return true;
+}
+
+void RemoveInstallHandoffRecord(const std::string& path) {
+  if (path.empty()) {
+    return;
+  }
+  std::error_code ec;
+  std::filesystem::remove(std::filesystem::u8path(path), ec);
+  std::filesystem::remove(std::filesystem::u8path(path + ".tmp"), ec);
 }
 
 bool EnsureAssetCacheDirectories(const AssetCachePaths& paths, std::string* error) {

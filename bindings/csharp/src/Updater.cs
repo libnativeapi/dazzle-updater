@@ -24,7 +24,9 @@ namespace DazzleUpdater;
 /// is running, any call to one of them returns false with the <c>"busy"</c> error code.
 /// <c>DownloadUpdate()</c> requires a check that found an update and <c>InstallUpdate()</c> requires a
 /// verified download. Changing the source, or its configuration, while a check runs does
-/// not affect that check. Nothing is persisted, so a new process checks again.
+/// not affect that check. Check and download state stays in memory so a new process checks
+/// again, while install handoff records are persisted per application for next-launch
+/// verification via <c>VerifyLastInstall()</c>.
 /// </para>
 /// </remarks>
 public sealed class Updater
@@ -498,6 +500,86 @@ public sealed class Updater
     }
 
     /// <summary>
+    /// The status of the last recorded or verified install handoff.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns <c>"none"</c>, <c>"pending"</c>, <c>"confirmed"</c>, <c>"handoff-failed"</c>, or <c>"unknown"</c>.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? LastInstallStatus
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_last_install_status());
+    }
+
+    /// <summary>
+    /// The version that was running before the last install handoff.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the original version, or <c>""</c> when <c>LastInstallStatus</c> is <c>"none"</c>.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? LastInstallFromVersion
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_last_install_from_version());
+    }
+
+    /// <summary>
+    /// The expected target version of the last install handoff.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the target version, or <c>""</c> when <c>LastInstallStatus</c> is <c>"none"</c>.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? LastInstallTargetVersion
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_last_install_target_version());
+    }
+
+    /// <summary>
+    /// The error code recorded when <c>LastInstallStatus</c> is <c>"handoff-failed"</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the error code, or <c>""</c> for other statuses.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? LastInstallErrorCode
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_last_install_error_code());
+    }
+
+    /// <summary>
+    /// The error message recorded when <c>LastInstallStatus</c> is <c>"handoff-failed"</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns the error message, or <c>""</c> for other statuses.
+    /// </para>
+    /// <para>
+    /// An empty string comes back as <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public string? LastInstallErrorMessage
+    {
+        get => CString.Take(NativeMethods.dazzle_updater_get_last_install_error_message());
+    }
+
+    /// <summary>
     /// The error message of the last failed action.
     /// </summary>
     /// <remarks>
@@ -654,6 +736,35 @@ public sealed class Updater
     /// <returns>true if the installer was started; false if it was not and the application should keep running, in which case GetErrorMessage() says why.</returns>
     public bool InstallUpdate() =>
         NativeMethods.dazzle_updater_install_update();
+
+    /// <summary>
+    /// Verify the outcome of the previous install handoff on a new launch.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Reads and consumes the per-application install handoff record persisted by a previous
+    /// <c>InstallUpdate()</c> call, then compares <c>CurrentVersion</c> against the expected target
+    /// version:
+    /// - <c>"none"</c>: no unacknowledged install handoff exists.
+    /// - <c>"pending"</c>: <c>InstallUpdate()</c> already handed off in this same process; the record is
+    ///   left on disk for the next launch to verify.
+    /// - <c>"confirmed"</c>: the running version reached or exceeded the expected target version.
+    /// - <c>"handoff-failed"</c>: the previous <c>InstallUpdate()</c> failed before or while starting the
+    ///   platform installer; <c>LastInstallErrorCode</c> and <c>LastInstallErrorMessage</c> hold
+    ///   the reason.
+    /// - <c>"unknown"</c>: a pending handoff was recorded by an earlier launch, but this launch is
+    ///   still running an older or unparseable version (for example when an external installer
+    ///   exited without replacing the application or returned no exit code).
+    /// </para>
+    /// <para>
+    /// Consumed results are removed from disk so later launches return <c>"none"</c> instead of
+    /// reporting the same outcome repeatedly; repeated calls within the same launch return
+    /// the cached result.
+    /// </para>
+    /// </remarks>
+    /// <returns>One of <c>"none"</c>, <c>"pending"</c>, <c>"confirmed"</c>, <c>"handoff-failed"</c>, or <c>"unknown"</c>. An empty string comes back as <c>null</c>.</returns>
+    public string? VerifyLastInstall() =>
+        CString.Take(NativeMethods.dazzle_updater_verify_last_install());
 
     /// <summary>
     /// Open the store or TestFlight page for the update found by the last check.
