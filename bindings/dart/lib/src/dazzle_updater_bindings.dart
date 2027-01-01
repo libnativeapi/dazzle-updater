@@ -130,6 +130,24 @@ external bool dazzle_updater_is_update_downloaded();
 @Native<Bool Function()>()
 external bool dazzle_updater_install_update();
 
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_verify_last_install();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_status();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_from_version();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_target_version();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_error_code();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_error_message();
+
 @Native<Bool Function()>()
 external bool dazzle_updater_open_update_store();
 
@@ -162,6 +180,30 @@ external bool dazzle_updater_ui_check_for_updates();
 
 @Native<Bool Function()>()
 external bool dazzle_updater_ui_check_for_updates_in_background();
+
+@Native<Bool Function()>()
+external bool dazzle_updater_ui_check_for_updates_if_due();
+
+@Native<Bool Function()>()
+external bool dazzle_updater_ui_is_update_check_due();
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_next_update_check_delay_seconds();
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_last_update_check_time();
+
+@Native<Void Function(Int64)>()
+external void dazzle_updater_ui_set_update_check_interval(int seconds);
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_update_check_interval();
+
+@Native<Void Function(Int64)>()
+external void dazzle_updater_ui_snooze_update_reminder(int seconds);
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_snooze_until();
 
 @Native<Bool Function()>()
 external bool dazzle_updater_ui_is_visible();

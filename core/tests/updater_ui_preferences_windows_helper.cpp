@@ -40,10 +40,14 @@ int main(int argc, char** argv) {
   if (command == "read") {
     const dazzle_updater::UiPreferences prefs = dazzle_updater::GetUiPreferencesStore().Read();
     auto& ui = dazzle_updater::UpdaterUI::GetInstance();
-    std::printf("answered=%d\nchecks=%d\ndownloads=%d\nskipped=%s\nui_checks=%d\nui_downloads=%d\n",
-                prefs.automatic_checks_answered ? 1 : 0, prefs.automatic_checks ? 1 : 0,
-                prefs.automatic_downloads ? 1 : 0, prefs.skipped_version.c_str(),
-                ui.IsAutomaticChecksEnabled() ? 1 : 0, ui.IsAutomaticDownloadsEnabled() ? 1 : 0);
+    std::printf(
+        "answered=%d\nchecks=%d\ndownloads=%d\nskipped=%s\ninterval=%lld\nui_interval=%lld\n"
+        "ui_checks=%d\nui_downloads=%d\n",
+        prefs.automatic_checks_answered ? 1 : 0, prefs.automatic_checks ? 1 : 0,
+        prefs.automatic_downloads ? 1 : 0, prefs.skipped_version.c_str(),
+        static_cast<long long>(prefs.check_interval_seconds),
+        static_cast<long long>(ui.GetUpdateCheckInterval()),
+        ui.IsAutomaticChecksEnabled() ? 1 : 0, ui.IsAutomaticDownloadsEnabled() ? 1 : 0);
     return 0;
   }
   if (command == "refuse") {
@@ -57,6 +61,7 @@ int main(int argc, char** argv) {
     auto& ui = dazzle_updater::UpdaterUI::GetInstance();
     ui.SetAutomaticChecksEnabled(checks);
     ui.SetAutomaticDownloadsEnabled(downloads);
+    ui.SetUpdateCheckInterval(7200);
     dazzle_updater::UiPreferences prefs = dazzle_updater::GetUiPreferencesStore().Read();
     prefs.skipped_version = skipped;
     dazzle_updater::GetUiPreferencesStore().Write(prefs);

@@ -10,7 +10,7 @@ the Swift module is `DazzleUpdater`, and the Go package is `dazzleupdater`.
 
 | Directory | Contents |
 | --- | --- |
-| [core/](core) | The C++17 core library and its C ABI — see [core/README.md](core/README.md) |
+| [core/](core) | The C++17 core library, C ABI, and [release CLI](core/tools/cli/README.md) — see [core/README.md](core/README.md) |
 | [bindings/](bindings) | Language bindings: Rust, Dart, C#, Go, Swift |
 | [examples/](examples) | Complete apps on a UI framework (Flutter, WinUI 3, MyGo, SwiftUI) |
 | [specs/](specs) | Design rules for `core/` |

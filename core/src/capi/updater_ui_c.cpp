@@ -26,6 +26,76 @@ bool dazzle_updater_ui_check_for_updates_in_background(void) {
   }
 }
 
+bool dazzle_updater_ui_check_for_updates_if_due(void) {
+  try {
+    return dazzle_updater::UpdaterUI::GetInstance().CheckForUpdatesIfDue();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_check_for_updates_if_due");
+    return false;
+  }
+}
+
+bool dazzle_updater_ui_is_update_check_due(void) {
+  try {
+    return dazzle_updater::UpdaterUI::GetInstance().IsUpdateCheckDue();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_is_update_check_due");
+    return false;
+  }
+}
+
+int64_t dazzle_updater_ui_get_next_update_check_delay_seconds(void) {
+  try {
+    return dazzle_updater::UpdaterUI::GetInstance().GetNextUpdateCheckDelaySeconds();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_get_next_update_check_delay_seconds");
+    return 0;
+  }
+}
+
+int64_t dazzle_updater_ui_get_last_update_check_time(void) {
+  try {
+    return dazzle_updater::UpdaterUI::GetInstance().GetLastUpdateCheckTime();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_get_last_update_check_time");
+    return 0;
+  }
+}
+
+void dazzle_updater_ui_set_update_check_interval(int64_t seconds) {
+  try {
+    dazzle_updater::UpdaterUI::GetInstance().SetUpdateCheckInterval(seconds);
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_set_update_check_interval");
+  }
+}
+
+int64_t dazzle_updater_ui_get_update_check_interval(void) {
+  try {
+    return dazzle_updater::UpdaterUI::GetInstance().GetUpdateCheckInterval();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_get_update_check_interval");
+    return 0;
+  }
+}
+
+void dazzle_updater_ui_snooze_update_reminder(int64_t seconds) {
+  try {
+    dazzle_updater::UpdaterUI::GetInstance().SnoozeUpdateReminder(seconds);
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_snooze_update_reminder");
+  }
+}
+
+int64_t dazzle_updater_ui_get_snooze_until(void) {
+  try {
+    return dazzle_updater::UpdaterUI::GetInstance().GetSnoozeUntil();
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_ui_get_snooze_until");
+    return 0;
+  }
+}
+
 bool dazzle_updater_ui_is_visible(void) {
   try {
     return dazzle_updater::UpdaterUI::GetInstance().IsVisible();

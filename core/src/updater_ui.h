@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace dazzle_updater {
@@ -120,6 +121,114 @@ class UpdaterUI {
    * OHOS: ❌ (not implemented; returns false)
    */
   bool CheckForUpdatesInBackground();
+
+  /**
+   * @brief Check for updates silently only when a scheduled check is due.
+   *
+   * Meant for host timers, application launch, and system wake handlers. Returns false
+   * when this platform has no built-in windows or when the module was left out of the
+   * build (`DAZZLE_WITH_UPDATER_UI=OFF`). Otherwise:
+   * - While the user has not answered the automatic-checks question yet, shows the
+   *   one-time permission prompt and runs the check if the user accepts.
+   * - When automatic checks are disabled, a window is visible, an update is already
+   *   downloaded and waiting, a check or download is already in flight, or the next
+   *   scheduled check is not yet due (interval, failure backoff, or remind-later snooze),
+   *   this does nothing and sends no background request.
+   * - When due, starts a silent background check.
+   *
+   * @return true when the call was handled; false when this platform has no built-in
+   *   windows, or when the module was left out of the build
+   *   (`DAZZLE_WITH_UPDATER_UI=OFF`).
+   *
+   * @note Platform availability:
+   * macOS: ✅ (AppKit; returns false when built with `DAZZLE_WITH_UPDATER_UI=OFF`)
+   * Windows: ⚠️ (WinUI 3 host; requires Windows App SDK 1.8 + cppwinrt at build time and first check on the host XAML UI thread)
+   * Linux: ⚠️ (GTK 4 host; requires `gtk4` via pkg-config at build time and an initialized GTK main loop at runtime)
+   * iOS: ❌ (not implemented; returns false)
+   * Android: ❌ (not implemented; returns false)
+   * OHOS: ❌ (not implemented; returns false)
+   */
+  bool CheckForUpdatesIfDue();
+
+  /**
+   * @brief Whether a scheduled automatic update check is due right now.
+   *
+   * True when GetNextUpdateCheckDelaySeconds() is 0 (the platform has built-in UI,
+   * automatic checks are not disabled, no window or operation is active, and the check
+   * interval, failure backoff and remind-later snooze have all elapsed — or the one-time
+   * permission question has not been answered yet).
+   *
+   * @return true when calling CheckForUpdatesIfDue() would prompt or start a check.
+   */
+  bool IsUpdateCheckDue() const;
+
+  /**
+   * @brief Seconds remaining until the next scheduled automatic check is due.
+   *
+   * Hosts can use this to arm their own timer or wake handler:
+   * - `-1`: automatic checks are disabled or this platform/build has no built-in UI.
+   * - `0`: a scheduled check (or first-run permission prompt) is due now.
+   * - `> 0`: wait this many seconds before calling CheckForUpdatesIfDue().
+   *
+   * Accounts for the configured check interval, exponential failure backoff with bounded
+   * jitter, remind-later snooze, sleep/resume forward jumps, and backwards clock rollback.
+   *
+   * @return Delay in seconds (`>= 0`), or `-1` when automatic checks will not run.
+   */
+  int64_t GetNextUpdateCheckDelaySeconds() const;
+
+  /**
+   * @brief Unix epoch timestamp (in seconds) of the last successful update check.
+   *
+   * Updated by both manual and background checks when the check itself succeeds.
+   *
+   * @return Epoch seconds of the last successful check, or `0` if never checked.
+   */
+  int64_t GetLastUpdateCheckTime() const;
+
+  /**
+   * @brief Configure the interval between scheduled automatic update checks.
+   *
+   * Persisted alongside the user's other UpdaterUI preferences.
+   * - Default: `86400` seconds (24 hours).
+   * - `0`: restores the default (`86400` seconds).
+   * - `< 0`: invalid, ignored (leaves the current interval unchanged).
+   * - Positive values are clamped to `[3600, 31536000]` seconds (1 hour to 365 days).
+   *
+   * @param seconds Interval in seconds, or `0` to restore the default.
+   */
+  void SetUpdateCheckInterval(int64_t seconds);
+
+  /**
+   * @brief Get the effective interval between scheduled automatic update checks.
+   *
+   * @return Effective interval in seconds (default `86400`).
+   */
+  int64_t GetUpdateCheckInterval() const;
+
+  /**
+   * @brief Snooze ("remind later") automatic update prompts for a duration.
+   *
+   * Persisted alongside the user's other UpdaterUI preferences. Clicking "Later" (or
+   * closing) on the Available, Downloaded, or Ready window sets this automatically for the
+   * current check interval. Snooze is cleared when it expires, when a newer version is
+   * found, when the user skips the version, when the user starts a manual
+   * CheckForUpdates(), or on ResetPreferences().
+   *
+   * - `0`: clears any active snooze immediately.
+   * - `< 0`: invalid, ignored.
+   * - Positive values are clamped to `[1, 2592000]` seconds (up to 30 days).
+   *
+   * @param seconds Snooze duration in seconds from now, or `0` to clear.
+   */
+  void SnoozeUpdateReminder(int64_t seconds);
+
+  /**
+   * @brief Unix epoch timestamp (in seconds) until which update reminders are snoozed.
+   *
+   * @return Epoch seconds when the active snooze expires, or `0` when not snoozed.
+   */
+  int64_t GetSnoozeUntil() const;
 
   /**
    * @brief Whether one of the update windows is on screen.
@@ -291,13 +400,15 @@ class UpdaterUI {
   bool IsAutomaticDownloadsAllowed() const;
 
   /**
-   * @brief Forget what the user answered: the automatic-checks question, the
-   *   automatic-downloads choice and the skipped version.
+   * @brief Forget what the user answered and all persisted scheduling state: the
+   *   automatic-checks question, the automatic-downloads choice, the skipped version,
+   *   check interval, last check time, failure backoff, and remind-later snooze.
    *
    * Afterwards the module behaves as on a first run: the next
-   * CheckForUpdatesInBackground() asks the permission question again, and a version the
-   * user skipped is offered again. Meant for an application's own "reset" path, and for
-   * demos and tests that want to walk the flow more than once.
+   * CheckForUpdatesInBackground() or CheckForUpdatesIfDue() asks the permission question
+   * again, and a version the user skipped or snoozed is offered again. Meant for an
+   * application's own "reset" path, and for demos and tests that want to walk the flow
+   * more than once.
    *
    * @note Platform availability:
    * macOS: ✅ (clears the keys in `NSUserDefaults`; in-memory only when `DAZZLE_WITH_UPDATER_UI=OFF`)

@@ -219,6 +219,12 @@ DAZZLE_TEST(windows_preferences_unanswered_vs_refused_and_round_trip) {
     enabled.automatic_checks = true;
     enabled.automatic_downloads = true;
     enabled.skipped_version = "2.1.0-beta.3";
+    enabled.check_interval_seconds = 7200;
+    enabled.last_check_time = 1700001234;
+    enabled.consecutive_check_failures = 4;
+    enabled.next_retry_time = 1700003634;
+    enabled.snooze_until = 1700008434;
+    enabled.snoozed_version = "2.2.0";
     store_a->Write(enabled);
 
     HKEY key = nullptr;
@@ -254,14 +260,26 @@ DAZZLE_TEST(windows_preferences_unanswered_vs_refused_and_round_trip) {
     EXPECT_TRUE(prefs.automatic_checks);
     EXPECT_TRUE(prefs.automatic_downloads);
     EXPECT_EQ(prefs.skipped_version, std::string("2.1.0-beta.3"));
+    EXPECT_EQ(prefs.check_interval_seconds, 7200);
+    EXPECT_EQ(prefs.last_check_time, 1700001234);
+    EXPECT_EQ(prefs.consecutive_check_failures, 4);
+    EXPECT_EQ(prefs.next_retry_time, 1700003634);
+    EXPECT_EQ(prefs.snooze_until, 1700008434);
+    EXPECT_EQ(prefs.snoozed_version, std::string("2.2.0"));
 
-    // Resetting AppA clears its three values, preserves HostOwnValue, and leaves AppB intact.
+    // Resetting AppA clears its values, preserves HostOwnValue, and leaves AppB intact.
     fresh_a->Write({});
     const auto after_reset = fresh_a->Read();
     EXPECT_FALSE(after_reset.automatic_checks_answered);
     EXPECT_FALSE(after_reset.automatic_checks);
     EXPECT_FALSE(after_reset.automatic_downloads);
     EXPECT_TRUE(after_reset.skipped_version.empty());
+    EXPECT_EQ(after_reset.check_interval_seconds, 0);
+    EXPECT_EQ(after_reset.last_check_time, 0);
+    EXPECT_EQ(after_reset.consecutive_check_failures, 0);
+    EXPECT_EQ(after_reset.next_retry_time, 0);
+    EXPECT_EQ(after_reset.snooze_until, 0);
+    EXPECT_TRUE(after_reset.snoozed_version.empty());
 
     HKEY key = nullptr;
     EXPECT_EQ(RegOpenKeyExW(HKEY_CURRENT_USER, app_a_key.c_str(), 0, KEY_READ, &key),
@@ -356,6 +374,8 @@ DAZZLE_TEST(windows_preferences_cross_process_persistence_and_reset_isolation) {
     EXPECT_EQ(kv["checks"], std::string("1"));
     EXPECT_EQ(kv["downloads"], std::string("1"));
     EXPECT_EQ(kv["skipped"], std::string("2.5.0"));
+    EXPECT_EQ(kv["interval"], std::string("7200"));
+    EXPECT_EQ(kv["ui_interval"], std::string("7200"));
     EXPECT_EQ(kv["ui_checks"], std::string("1"));
     EXPECT_EQ(kv["ui_downloads"], std::string("1"));
 
@@ -371,6 +391,8 @@ DAZZLE_TEST(windows_preferences_cross_process_persistence_and_reset_isolation) {
     EXPECT_EQ(kv_a["checks"], std::string("0"));
     EXPECT_EQ(kv_a["downloads"], std::string("0"));
     EXPECT_EQ(kv_a["skipped"], std::string(""));
+    EXPECT_EQ(kv_a["interval"], std::string("0"));
+    EXPECT_EQ(kv_a["ui_interval"], std::string("86400"));
 
     const auto b_after = RunHelper(app_b_exe, {L"read"});
     EXPECT_EQ(b_after.exit_code, static_cast<DWORD>(0));

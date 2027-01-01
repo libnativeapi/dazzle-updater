@@ -33,10 +33,25 @@
 namespace dazzle_updater {
 namespace internal {
 
+/// Clock seam for UiRunner scheduling, backoff, snooze and rollback handling.
+/// Tests inject a controllable clock to drive time deterministically without sleeping.
+class UiClock {
+ public:
+  virtual ~UiClock() = default;
+
+  /// Current wall-clock time in Unix epoch seconds.
+  virtual int64_t WallNowSeconds() const = 0;
+
+  /// Current monotonic clock time in seconds (never moves backwards).
+  virtual int64_t MonotonicNowSeconds() const = 0;
+};
+
+UiClock& GetSystemUiClock();
+
 class UiRunner {
  public:
   UiRunner(UiBackend& backend, UpdaterPort& port, UiPreferencesStore& preferences,
-           const UiStrings& strings);
+           const UiStrings& strings, UiClock& clock = GetSystemUiClock());
 
   /// Stops the worker thread and waits for the job in flight, if any. An application
   /// calls this when it wants the thread gone before exiting; the process normally
@@ -45,6 +60,14 @@ class UiRunner {
 
   bool CheckForUpdates();
   bool CheckForUpdatesInBackground();
+  bool CheckForUpdatesIfDue();
+  bool IsUpdateCheckDue() const;
+  int64_t GetNextUpdateCheckDelaySeconds() const;
+  int64_t GetLastUpdateCheckTime() const;
+  void SetUpdateCheckInterval(int64_t seconds);
+  int64_t GetUpdateCheckInterval() const;
+  void SnoozeUpdateReminder(int64_t seconds);
+  int64_t GetSnoozeUntil() const;
   bool IsVisible() const;
 
   // The examples can borrow the idle window without replacing its event sink.
@@ -82,12 +105,38 @@ class UiRunner {
  private:
   using Job = std::function<void()>;
 
+  /// Tracks elapsed seconds since an event while staying immune to backwards wall-clock
+  /// jumps (via monotonic time) and still advancing across system sleep/resume (via
+  /// forward wall-clock jumps).
+  struct ElapsedTracker {
+    bool active = false;
+    int64_t wall_ref = 0;
+    int64_t mono_ref = 0;
+    int64_t base_elapsed = 0;
+  };
+
+  /// Tracks remaining seconds until a future deadline (backoff or snooze) with the same
+  /// rollback and sleep/resume resilience.
+  struct MonotonicAnchor {
+    bool active = false;
+    int64_t wall_ref = 0;
+    int64_t mono_ref = 0;
+    int64_t remaining_at_ref = 0;
+  };
+
   // Entry points' bodies, for callers that already hold mutex_ (the event handler).
   bool CheckForUpdatesLocked();
   bool CheckForUpdatesInBackgroundLocked();
+  bool CheckForUpdatesIfDueLocked();
   void OnEventLocked(const UiEvent& event);
 
   void LoadPreferencesLocked() const;
+  void InitTrackersFromPreferencesLocked(bool persist_if_normalized) const;
+  void NormalizeClockLocked(bool persist_if_normalized) const;
+  int64_t EffectiveCheckIntervalLocked() const;
+  int64_t NextCheckDelaySecondsLocked(bool persist_if_normalized) const;
+  void ClearSnoozeLocked(bool persist);
+  void SetSnoozeLocked(int64_t duration_seconds, const std::string& version, bool persist);
   std::string AppNameLocked() const;
   UiContent ContentLocked(UiState state) const;
 
@@ -120,6 +169,7 @@ class UiRunner {
   /// The wording, resolved once by the caller: the state machine never asks the system
   /// itself, so a test can drive every state in one language.
   const UiStrings& strings_;
+  UiClock& clock_;
 
   mutable std::mutex mutex_;
 
@@ -133,6 +183,11 @@ class UiRunner {
   /// const getters are the ones that may be the first to ask (see LoadPreferencesLocked).
   mutable UiPreferences preferences_;
   mutable bool preferences_loaded_ = false;
+  mutable bool clock_normalized_dirty_ = false;
+  mutable ElapsedTracker last_check_tracker_;
+  mutable MonotonicAnchor retry_anchor_;
+  mutable MonotonicAnchor snooze_anchor_;
+  uint64_t preferences_generation_ = 0;
   /// The permission prompt's check box, until the user answers it.
   bool permission_downloads_ = false;
 
@@ -149,6 +204,7 @@ class UiRunner {
   // silent one.
   bool check_in_flight_ = false;
   uint64_t check_round_ = 0;
+  uint64_t check_prefs_generation_ = 0;
   bool check_show_result_ = false;
   bool download_in_flight_ = false;
   bool open_store_in_flight_ = false;

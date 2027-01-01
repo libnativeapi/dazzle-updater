@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,15 @@
 
 namespace dazzle_updater {
 
+/// Default interval between scheduled automatic update checks (24 hours).
+inline constexpr int64_t kDefaultUpdateCheckIntervalSeconds = 86400;
+/// Minimum allowed interval between scheduled automatic update checks (1 hour).
+inline constexpr int64_t kMinUpdateCheckIntervalSeconds = 3600;
+/// Maximum allowed interval between scheduled automatic update checks (365 days).
+inline constexpr int64_t kMaxUpdateCheckIntervalSeconds = 365 * 86400;
+/// Maximum allowed snooze / remind-later duration (30 days).
+inline constexpr int64_t kMaxSnoozeSeconds = 30 * 86400;
+
 /// What UpdaterUI remembers for the user on their behalf.
 struct UiPreferences {
   /// False until the user answered the permission prompt, or the application called
@@ -27,6 +37,19 @@ struct UiPreferences {
   bool automatic_downloads = false;
   /// The version the user skipped, or "" when none is skipped.
   std::string skipped_version;
+
+  /// Configured check interval in seconds, or 0 for the default (24 hours).
+  int64_t check_interval_seconds = 0;
+  /// Unix epoch seconds of the last successful update check, or 0 if never checked.
+  int64_t last_check_time = 0;
+  /// Number of consecutive failed background checks since the last successful check.
+  int32_t consecutive_check_failures = 0;
+  /// Unix epoch seconds when the next retry after failure is eligible, or 0 if none.
+  int64_t next_retry_time = 0;
+  /// Unix epoch seconds until which update reminders are snoozed, or 0 if not snoozed.
+  int64_t snooze_until = 0;
+  /// The version that was snoozed, or "" when snoozed without a version or not snoozed.
+  std::string snoozed_version;
 };
 
 /// Where this platform keeps those answers.

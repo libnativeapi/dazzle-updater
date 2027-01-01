@@ -331,6 +331,60 @@ bool dazzle_updater_install_update(void) {
   }
 }
 
+char* dazzle_updater_verify_last_install(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().VerifyLastInstall());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_verify_last_install");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_last_install_status(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetLastInstallStatus());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_last_install_status");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_last_install_from_version(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetLastInstallFromVersion());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_last_install_from_version");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_last_install_target_version(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetLastInstallTargetVersion());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_last_install_target_version");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_last_install_error_code(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetLastInstallErrorCode());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_last_install_error_code");
+    return nullptr;
+  }
+}
+
+char* dazzle_updater_get_last_install_error_message(void) {
+  try {
+    return dazzle_updater::to_c_str(dazzle_updater::Updater::GetInstance().GetLastInstallErrorMessage());
+  } catch (...) {
+    fprintf(stderr, "[dazzle_updater] %s: unexpected exception\n", "dazzle_updater_get_last_install_error_message");
+    return nullptr;
+  }
+}
+
 bool dazzle_updater_open_update_store(void) {
   try {
     return dazzle_updater::Updater::GetInstance().OpenUpdateStore();

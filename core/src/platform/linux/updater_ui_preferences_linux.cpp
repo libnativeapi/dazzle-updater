@@ -3,9 +3,13 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -31,6 +35,12 @@ const char* const kGroup = "updater-ui";
 const char* const kAutomaticChecksKey = "AutomaticChecks";
 const char* const kAutomaticDownloadsKey = "AutomaticDownloads";
 const char* const kSkippedVersionKey = "SkippedVersion";
+const char* const kCheckIntervalKey = "CheckInterval";
+const char* const kLastCheckTimeKey = "LastCheckTime";
+const char* const kConsecutiveCheckFailuresKey = "ConsecutiveCheckFailures";
+const char* const kNextRetryTimeKey = "NextRetryTime";
+const char* const kSnoozeUntilKey = "SnoozeUntil";
+const char* const kSnoozedVersionKey = "SnoozedVersion";
 
 std::string EnvironmentVariable(const char* name) {
   const char* value = std::getenv(name);
@@ -127,6 +137,20 @@ bool ParseBool(const std::map<std::string, std::string>& values, const char* key
   return found->second == "1" || found->second == "true" || found->second == "yes";
 }
 
+int64_t ParseNonNegativeInt64(const std::map<std::string, std::string>& values, const char* key) {
+  const auto found = values.find(key);
+  if (found == values.end() || found->second.empty()) {
+    return 0;
+  }
+  errno = 0;
+  char* end = nullptr;
+  const long long parsed = std::strtoll(found->second.c_str(), &end, 10);
+  if (errno != 0 || end == found->second.c_str() || *end != '\0' || parsed <= 0) {
+    return 0;
+  }
+  return static_cast<int64_t>(parsed);
+}
+
 std::string FormatBool(bool value) {
   return value ? "1" : "0";
 }
@@ -150,6 +174,17 @@ class FilePreferencesStore final : public UiPreferencesStore {
     if (skipped != values.end()) {
       preferences.skipped_version = skipped->second;
     }
+    preferences.check_interval_seconds = ParseNonNegativeInt64(values, kCheckIntervalKey);
+    preferences.last_check_time = ParseNonNegativeInt64(values, kLastCheckTimeKey);
+    const int64_t failures = ParseNonNegativeInt64(values, kConsecutiveCheckFailuresKey);
+    preferences.consecutive_check_failures = static_cast<int32_t>(
+        std::min<int64_t>(failures, std::numeric_limits<int32_t>::max()));
+    preferences.next_retry_time = ParseNonNegativeInt64(values, kNextRetryTimeKey);
+    preferences.snooze_until = ParseNonNegativeInt64(values, kSnoozeUntilKey);
+    const auto snoozed = values.find(kSnoozedVersionKey);
+    if (snoozed != values.end()) {
+      preferences.snoozed_version = snoozed->second;
+    }
     return preferences;
   }
 
@@ -159,7 +194,7 @@ class FilePreferencesStore final : public UiPreferencesStore {
     if (path.empty() || !EnsureDirectory(ConfigDirectory() + "/dazzle")) {
       return;  // no home directory to write into: the answers stay in memory
     }
-    // The whole file is rewritten: it holds dazzle_updater's three keys and nothing else.
+    // The whole file is rewritten: it holds dazzle_updater's keys and nothing else.
     std::ofstream file(path, std::ios::trunc);
     if (!file) {
       return;
@@ -172,6 +207,24 @@ class FilePreferencesStore final : public UiPreferencesStore {
     file << kAutomaticDownloadsKey << "=" << FormatBool(preferences.automatic_downloads) << "\n";
     if (!preferences.skipped_version.empty()) {
       file << kSkippedVersionKey << "=" << preferences.skipped_version << "\n";
+    }
+    if (preferences.check_interval_seconds > 0) {
+      file << kCheckIntervalKey << "=" << preferences.check_interval_seconds << "\n";
+    }
+    if (preferences.last_check_time > 0) {
+      file << kLastCheckTimeKey << "=" << preferences.last_check_time << "\n";
+    }
+    if (preferences.consecutive_check_failures > 0) {
+      file << kConsecutiveCheckFailuresKey << "=" << preferences.consecutive_check_failures << "\n";
+    }
+    if (preferences.next_retry_time > 0) {
+      file << kNextRetryTimeKey << "=" << preferences.next_retry_time << "\n";
+    }
+    if (preferences.snooze_until > 0) {
+      file << kSnoozeUntilKey << "=" << preferences.snooze_until << "\n";
+    }
+    if (!preferences.snoozed_version.empty()) {
+      file << kSnoozedVersionKey << "=" << preferences.snoozed_version << "\n";
     }
   }
 

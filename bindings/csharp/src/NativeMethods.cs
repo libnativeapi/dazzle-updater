@@ -136,6 +136,24 @@ internal static partial class NativeMethods
     internal static partial bool dazzle_updater_install_update();
 
     [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_verify_last_install();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_status();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_from_version();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_target_version();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_error_code();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_error_message();
+
+    [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool dazzle_updater_open_update_store();
 
@@ -168,6 +186,32 @@ internal static partial class NativeMethods
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool dazzle_updater_ui_check_for_updates_in_background();
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool dazzle_updater_ui_check_for_updates_if_due();
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool dazzle_updater_ui_is_update_check_due();
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_next_update_check_delay_seconds();
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_last_update_check_time();
+
+    [LibraryImport(Library)]
+    internal static partial void dazzle_updater_ui_set_update_check_interval(long seconds);
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_update_check_interval();
+
+    [LibraryImport(Library)]
+    internal static partial void dazzle_updater_ui_snooze_update_reminder(long seconds);
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_snooze_until();
 
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
