@@ -130,6 +130,24 @@ external bool dazzle_updater_is_update_downloaded();
 @Native<Bool Function()>()
 external bool dazzle_updater_install_update();
 
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_verify_last_install();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_status();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_from_version();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_target_version();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_error_code();
+
+@Native<Pointer<Char> Function()>()
+external Pointer<Char> dazzle_updater_get_last_install_error_message();
+
 @Native<Bool Function()>()
 external bool dazzle_updater_open_update_store();
 

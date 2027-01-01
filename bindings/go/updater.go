@@ -23,7 +23,9 @@ import "C"
 // is running, any call to one of them returns false with the `"busy"` error code.
 // `DownloadUpdate()` requires a check that found an update and `InstallUpdate()` requires a
 // verified download. Changing the source, or its configuration, while a check runs does
-// not affect that check. Nothing is persisted, so a new process checks again.
+// not affect that check. Check and download state stays in memory so a new process checks
+// again, while install handoff records are persisted per application for next-launch
+// verification via `VerifyLastInstall()`.
 //
 // All values of this type use the same process-wide native instance.
 type Updater struct{}
@@ -392,6 +394,51 @@ func (*Updater) IsUpdateDownloaded() bool {
 	return bool(C.dazzle_updater_is_update_downloaded())
 }
 
+// LastInstallStatus: The status of the last recorded or verified install handoff.
+//
+// Returns `"none"`, `"pending"`, `"confirmed"`, `"handoff-failed"`, or `"unknown"`.
+//
+// An empty string comes back as `""`.
+func (*Updater) LastInstallStatus() string {
+	return takeCString(C.dazzle_updater_get_last_install_status())
+}
+
+// LastInstallFromVersion: The version that was running before the last install handoff.
+//
+// Returns the original version, or `""` when `LastInstallStatus()` is `"none"`.
+//
+// An empty string comes back as `""`.
+func (*Updater) LastInstallFromVersion() string {
+	return takeCString(C.dazzle_updater_get_last_install_from_version())
+}
+
+// LastInstallTargetVersion: The expected target version of the last install handoff.
+//
+// Returns the target version, or `""` when `LastInstallStatus()` is `"none"`.
+//
+// An empty string comes back as `""`.
+func (*Updater) LastInstallTargetVersion() string {
+	return takeCString(C.dazzle_updater_get_last_install_target_version())
+}
+
+// LastInstallErrorCode: The error code recorded when `LastInstallStatus()` is `"handoff-failed"`.
+//
+// Returns the error code, or `""` for other statuses.
+//
+// An empty string comes back as `""`.
+func (*Updater) LastInstallErrorCode() string {
+	return takeCString(C.dazzle_updater_get_last_install_error_code())
+}
+
+// LastInstallErrorMessage: The error message recorded when `LastInstallStatus()` is `"handoff-failed"`.
+//
+// Returns the error message, or `""` for other statuses.
+//
+// An empty string comes back as `""`.
+func (*Updater) LastInstallErrorMessage() string {
+	return takeCString(C.dazzle_updater_get_last_install_error_message())
+}
+
 // ErrorMessage: The error message of the last failed action.
 //
 // English, for logs and for showing to the user as-is; an interface that localizes
@@ -521,6 +568,33 @@ func (*Updater) CancelDownload() {
 // OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
 func (*Updater) InstallUpdate() bool {
 	return bool(C.dazzle_updater_install_update())
+}
+
+// VerifyLastInstall: Verify the outcome of the previous install handoff on a new launch.
+//
+// Reads and consumes the per-application install handoff record persisted by a previous
+// `InstallUpdate()` call, then compares `CurrentVersion()` against the expected target
+// version:
+//   - `"none"`: no unacknowledged install handoff exists.
+//   - `"pending"`: `InstallUpdate()` already handed off in this same process; the record is
+//     left on disk for the next launch to verify.
+//   - `"confirmed"`: the running version reached or exceeded the expected target version.
+//   - `"handoff-failed"`: the previous `InstallUpdate()` failed before or while starting the
+//     platform installer; `LastInstallErrorCode()` and `LastInstallErrorMessage()` hold
+//     the reason.
+//   - `"unknown"`: a pending handoff was recorded by an earlier launch, but this launch is
+//     still running an older or unparseable version (for example when an external installer
+//     exited without replacing the application or returned no exit code).
+//
+// Consumed results are removed from disk so later launches return `"none"` instead of
+// reporting the same outcome repeatedly; repeated calls within the same launch return
+// the cached result.
+//
+// Returns one of `"none"`, `"pending"`, `"confirmed"`, `"handoff-failed"`, or `"unknown"`.
+//
+// An empty string comes back as `""`.
+func (*Updater) VerifyLastInstall() string {
+	return takeCString(C.dazzle_updater_verify_last_install())
 }
 
 // OpenUpdateStore: Open the store or TestFlight page for the update found by the last check.

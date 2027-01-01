@@ -25,7 +25,9 @@ namespace dazzle_updater {
  * is running, any call to one of them returns false with the `"busy"` error code.
  * DownloadUpdate() requires a check that found an update and InstallUpdate() requires a
  * verified download. Changing the source, or its configuration, while a check runs does
- * not affect that check. Nothing is persisted, so a new process checks again.
+ * not affect that check. Check and download state stays in memory so a new process checks
+ * again, while install handoff records are persisted per application for next-launch
+ * verification via VerifyLastInstall().
  *
  * Typical usage:
  * @code
@@ -432,6 +434,66 @@ class Updater {
    * OHOS: ❌ (not yet implemented; returns false with `"unsupported-platform"`)
    */
   bool InstallUpdate();
+
+  /**
+   * @brief Verify the outcome of the previous install handoff on a new launch.
+   *
+   * Reads and consumes the per-application install handoff record persisted by a previous
+   * InstallUpdate() call, then compares GetCurrentVersion() against the expected target
+   * version:
+   * - `"none"`: no unacknowledged install handoff exists.
+   * - `"pending"`: InstallUpdate() already handed off in this same process; the record is
+   *   left on disk for the next launch to verify.
+   * - `"confirmed"`: the running version reached or exceeded the expected target version.
+   * - `"handoff-failed"`: the previous InstallUpdate() failed before or while starting the
+   *   platform installer; GetLastInstallErrorCode() and GetLastInstallErrorMessage() hold
+   *   the reason.
+   * - `"unknown"`: a pending handoff was recorded by an earlier launch, but this launch is
+   *   still running an older or unparseable version (for example when an external installer
+   *   exited without replacing the application or returned no exit code).
+   *
+   * Consumed results are removed from disk so later launches return `"none"` instead of
+   * reporting the same outcome repeatedly; repeated calls within the same launch return
+   * the cached result.
+   *
+   * @return One of `"none"`, `"pending"`, `"confirmed"`, `"handoff-failed"`, or `"unknown"`.
+   */
+  std::string VerifyLastInstall();
+
+  /**
+   * @brief The status of the last recorded or verified install handoff.
+   *
+   * @return `"none"`, `"pending"`, `"confirmed"`, `"handoff-failed"`, or `"unknown"`.
+   */
+  std::string GetLastInstallStatus() const;
+
+  /**
+   * @brief The version that was running before the last install handoff.
+   *
+   * @return The original version, or `""` when GetLastInstallStatus() is `"none"`.
+   */
+  std::string GetLastInstallFromVersion() const;
+
+  /**
+   * @brief The expected target version of the last install handoff.
+   *
+   * @return The target version, or `""` when GetLastInstallStatus() is `"none"`.
+   */
+  std::string GetLastInstallTargetVersion() const;
+
+  /**
+   * @brief The error code recorded when GetLastInstallStatus() is `"handoff-failed"`.
+   *
+   * @return The error code, or `""` for other statuses.
+   */
+  std::string GetLastInstallErrorCode() const;
+
+  /**
+   * @brief The error message recorded when GetLastInstallStatus() is `"handoff-failed"`.
+   *
+   * @return The error message, or `""` for other statuses.
+   */
+  std::string GetLastInstallErrorMessage() const;
 
   /**
    * @brief Open the store or TestFlight page for the update found by the last check.
