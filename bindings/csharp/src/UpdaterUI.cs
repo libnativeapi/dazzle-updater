@@ -66,6 +66,103 @@ public sealed class UpdaterUI
     public static UpdaterUI Instance { get; } = new();
 
     /// <summary>
+    /// Whether a scheduled automatic update check is due right now.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// True when <c>NextUpdateCheckDelaySeconds</c> is 0 (the platform has built-in UI,
+    /// automatic checks are not disabled, no window or operation is active, and the check
+    /// interval, failure backoff and remind-later snooze have all elapsed — or the one-time
+    /// permission question has not been answered yet).
+    /// </para>
+    /// <para>
+    /// Returns true when calling <c>CheckForUpdatesIfDue()</c> would prompt or start a check.
+    /// </para>
+    /// </remarks>
+    public bool IsUpdateCheckDue
+    {
+        get => NativeMethods.dazzle_updater_ui_is_update_check_due();
+    }
+
+    /// <summary>
+    /// Seconds remaining until the next scheduled automatic check is due.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Hosts can use this to arm their own timer or wake handler:
+    /// - <c>-1</c>: automatic checks are disabled or this platform/build has no built-in UI.
+    /// - <c>0</c>: a scheduled check (or first-run permission prompt) is due now.
+    /// - <c>&gt; 0</c>: wait this many seconds before calling <c>CheckForUpdatesIfDue()</c>.
+    /// </para>
+    /// <para>
+    /// Accounts for the configured check interval, exponential failure backoff with bounded
+    /// jitter, remind-later snooze, sleep/resume forward jumps, and backwards clock rollback.
+    /// </para>
+    /// <para>
+    /// Returns delay in seconds (<c>&gt;= 0</c>), or <c>-1</c> when automatic checks will not run.
+    /// </para>
+    /// </remarks>
+    public long NextUpdateCheckDelaySeconds
+    {
+        get => NativeMethods.dazzle_updater_ui_get_next_update_check_delay_seconds();
+    }
+
+    /// <summary>
+    /// Unix epoch timestamp (in seconds) of the last successful update check.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Updated by both manual and background checks when the check itself succeeds.
+    /// </para>
+    /// <para>
+    /// Returns epoch seconds of the last successful check, or <c>0</c> if never checked.
+    /// </para>
+    /// </remarks>
+    public long LastUpdateCheckTime
+    {
+        get => NativeMethods.dazzle_updater_ui_get_last_update_check_time();
+    }
+
+    /// <summary>
+    /// Get the effective interval between scheduled automatic update checks.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns effective interval in seconds (default <c>86400</c>).
+    /// </para>
+    /// <para>
+    /// Configure the interval between scheduled automatic update checks.
+    /// </para>
+    /// <para>
+    /// Persisted alongside the user's other UpdaterUI preferences.
+    /// - Default: <c>86400</c> seconds (24 hours).
+    /// - <c>0</c>: restores the default (<c>86400</c> seconds).
+    /// - `
+    /// &lt;
+    /// 0`: invalid, ignored (leaves the current interval unchanged).
+    /// - Positive values are clamped to <c>[3600, 31536000]</c> seconds (1 hour to 365 days).
+    /// </para>
+    /// </remarks>
+    public long UpdateCheckInterval
+    {
+        get => NativeMethods.dazzle_updater_ui_get_update_check_interval();
+        set => NativeMethods.dazzle_updater_ui_set_update_check_interval(value);
+    }
+
+    /// <summary>
+    /// Unix epoch timestamp (in seconds) until which update reminders are snoozed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Returns epoch seconds when the active snooze expires, or <c>0</c> when not snoozed.
+    /// </para>
+    /// </remarks>
+    public long SnoozeUntil
+    {
+        get => NativeMethods.dazzle_updater_ui_get_snooze_until();
+    }
+
+    /// <summary>
     /// Whether one of the update windows is on screen.
     /// </summary>
     /// <remarks>
@@ -352,15 +449,70 @@ public sealed class UpdaterUI
         NativeMethods.dazzle_updater_ui_check_for_updates_in_background();
 
     /// <summary>
-    /// Forget what the user answered: the automatic-checks question, the
-    ///   automatic-downloads choice and the skipped version.
+    /// Check for updates silently only when a scheduled check is due.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Meant for host timers, application launch, and system wake handlers. Returns false
+    /// when this platform has no built-in windows or when the module was left out of the
+    /// build (<c>DAZZLE_WITH_UPDATER_UI=OFF</c>). Otherwise:
+    /// - While the user has not answered the automatic-checks question yet, shows the
+    ///   one-time permission prompt and runs the check if the user accepts.
+    /// - When automatic checks are disabled, a window is visible, an update is already
+    ///   downloaded and waiting, a check or download is already in flight, or the next
+    ///   scheduled check is not yet due (interval, failure backoff, or remind-later snooze),
+    ///   this does nothing and sends no background request.
+    /// - When due, starts a silent background check.
+    /// </para>
+    /// <para>
+    /// Platform availability:
+    /// macOS: ✅ (AppKit; returns false when built with <c>DAZZLE_WITH_UPDATER_UI=OFF</c>)
+    /// Windows: ⚠️ (WinUI 3 host; requires Windows App SDK 1.8 + cppwinrt at build time and first check on the host XAML UI thread)
+    /// Linux: ⚠️ (GTK 4 host; requires <c>gtk4</c> via pkg-config at build time and an initialized GTK main loop at runtime)
+    /// iOS: ❌ (not implemented; returns false)
+    /// Android: ❌ (not implemented; returns false)
+    /// OHOS: ❌ (not implemented; returns false)
+    /// </para>
+    /// </remarks>
+    /// <returns>true when the call was handled; false when this platform has no built-in windows, or when the module was left out of the build (<c>DAZZLE_WITH_UPDATER_UI=OFF</c>).</returns>
+    public bool CheckForUpdatesIfDue() =>
+        NativeMethods.dazzle_updater_ui_check_for_updates_if_due();
+
+    /// <summary>
+    /// Snooze ("remind later") automatic update prompts for a duration.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Persisted alongside the user's other UpdaterUI preferences. Clicking "Later" (or
+    /// closing) on the Available, Downloaded, or Ready window sets this automatically for the
+    /// current check interval. Snooze is cleared when it expires, when a newer version is
+    /// found, when the user skips the version, when the user starts a manual
+    /// <c>CheckForUpdates()</c>, or on <c>ResetPreferences()</c>.
+    /// </para>
+    /// <para>
+    /// - <c>0</c>: clears any active snooze immediately.
+    /// - `
+    /// &lt;
+    /// 0`: invalid, ignored.
+    /// - Positive values are clamped to <c>[1, 2592000]</c> seconds (up to 30 days).
+    /// </para>
+    /// </remarks>
+    /// <param name="seconds">Snooze duration in seconds from now, or <c>0</c> to clear.</param>
+    public void SnoozeUpdateReminder(long seconds) =>
+        NativeMethods.dazzle_updater_ui_snooze_update_reminder(seconds);
+
+    /// <summary>
+    /// Forget what the user answered and all persisted scheduling state: the
+    ///   automatic-checks question, the automatic-downloads choice, the skipped version,
+    ///   check interval, last check time, failure backoff, and remind-later snooze.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Afterwards the module behaves as on a first run: the next
-    /// <c>CheckForUpdatesInBackground()</c> asks the permission question again, and a version the
-    /// user skipped is offered again. Meant for an application's own "reset" path, and for
-    /// demos and tests that want to walk the flow more than once.
+    /// <c>CheckForUpdatesInBackground()</c> or <c>CheckForUpdatesIfDue()</c> asks the permission question
+    /// again, and a version the user skipped or snoozed is offered again. Meant for an
+    /// application's own "reset" path, and for demos and tests that want to walk the flow
+    /// more than once.
     /// </para>
     /// <para>
     /// Platform availability:

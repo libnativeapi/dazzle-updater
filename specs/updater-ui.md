@@ -18,7 +18,7 @@
 目前界面由两个更新窗口和一个只出现一次的询问窗口组成（见"窗口与流程"）。模块名不叫 window，是为以后留出其它形式的界面，
 例如后台检查发现更新时改用系统通知（macOS 通知中心、Windows toast），而不必改名。
 
-**暂不包含**（后续再设计）：系统通知、定时自动检查的调度、"退出时安装"、匿名系统信息上报、
+**暂不包含**（后续再设计）：系统通知、宿主定时器本身（核心已提供到期判断与调度入口，定时唤醒由宿主负责）、"退出时安装"、匿名系统信息上报、
 自定义文案、自定义窗口内容、移动端界面。
 
 **不做**：独立的"正在解压"阶段。Sparkle 在下载后先解压再进入 Ready；dazzle updater 的签名校验在
@@ -40,10 +40,37 @@ class UpdaterUI {
   bool CheckForUpdates();
 
   // 静默检查（应用启动时、应用自己的定时器）：只在发现更新时显示窗口；
-  // 已是最新、出错、或发现的是用户跳过的版本时什么都不显示。已有更新窗口在显示时什么都不做。
+  // 已是最新、出错、或发现的是用户跳过或仍在稍后提醒期内的版本时什么都不显示。
+  // 已有更新窗口在显示时什么都不做。
   // 用户关闭了自动检查时直接返回；用户还没回答过时先显示询问窗口（见"首次询问"）。
   // 返回 false 表示本平台没有内置界面。
   bool CheckForUpdatesInBackground();
+
+  // 按调度规则执行静默检查（常驻应用启动、宿主定时器、系统唤醒恢复时调用）：
+  // 仅在到期时才发起后台检查；未回答首次询问时弹出询问窗口；用户拒绝自动检查、
+  // 窗口显示中、已有任务在运行或未到期（检查间隔、失败退避、稍后提醒）时直接返回。
+  // 返回 false 表示本平台没有内置界面。
+  bool CheckForUpdatesIfDue();
+
+  // 当前是否已到期需要执行定时检查（等价于 GetNextUpdateCheckDelaySeconds() == 0）。
+  bool IsUpdateCheckDue() const;
+
+  // 距离下一次定时自动检查还剩多少秒：
+  // -1 表示本平台无界面或用户关闭了自动检查；0 表示立即可检查（或首次询问）；>0 表示剩余秒数。
+  int64_t GetNextUpdateCheckDelaySeconds() const;
+
+  // 上一次成功检查更新的 Unix 时间戳（秒）；从未成功检查过时返回 0。
+  int64_t GetLastUpdateCheckTime() const;
+
+  // 定时检查间隔（秒），持久化保存。默认 86400（24 小时）；传入 0 恢复默认；
+  // 负数忽略；正数夹紧到 [3600, 31536000]（1 小时至 365 天）。
+  void SetUpdateCheckInterval(int64_t seconds);
+  int64_t GetUpdateCheckInterval() const;
+
+  // 稍后提醒（snooze），持久化保存。传入正数从当前起顺延提醒（上限 30 天），
+  // 传入 0 立即清除，负数忽略。在 Available / Downloaded / Ready 点"以后再说"或关闭窗口也会设置它。
+  void SnoozeUpdateReminder(int64_t seconds);
+  int64_t GetSnoozeUntil() const;
 
   // 是否有更新窗口正在显示。应用可据此禁用"检查更新…"菜单项。
   bool IsVisible() const;
@@ -79,8 +106,10 @@ class UpdaterUI {
   void SetAutomaticDownloadsAllowed(bool allowed);
   bool IsAutomaticDownloadsAllowed() const;
 
-  // 忘掉用户的回答——自动检查的回答、自动下载的选择、跳过的版本——回到首次运行的状态：
-  // 下一次 CheckForUpdatesInBackground() 会重新询问，跳过的版本会再次被提示。
+  // 忘掉用户的回答与全部持久化调度状态——自动检查的回答、自动下载的选择、跳过的版本、
+  // 检查间隔、上次成功检查时间、失败退避与稍后提醒——回到首次运行的状态：
+  // 下一次 CheckForUpdatesInBackground() / CheckForUpdatesIfDue() 会重新询问，
+  // 跳过或稍后提醒的版本会再次被提示。
   // 供应用自己的"重置"路径以及演示、测试重复走流程时使用；三个桌面平台都写回各自的存储。
   void ResetPreferences();
 };
@@ -150,13 +179,19 @@ class UpdaterUI {
 
 ## 用户偏好
 
-Updater 不持久化任何状态；`UpdaterUI` 要记住三件属于用户的事（是否自动检查、是否自动下载、跳过的版本），按应用与用户隔离：
+Updater 不持久化任何状态；`UpdaterUI` 按应用与用户隔离保存用户选择与定时调度状态：
 
 | 偏好 | 含义 | macOS（✅ 已实现：`NSUserDefaults` 标准域） | Windows（✅ 已实现：`HKCU\Software\{公司名}\{应用名}\dazzle_updater`） | Linux（✅ 已实现：`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`） |
 |---|---|---|---|---|
 | 自动检查 | 未回答 / 是 / 否 | `DazzleUpdaterAutomaticChecks` | `AutomaticChecks`（DWORD `1`/`0`，缺省为未回答） | `AutomaticChecks`（`1`/`0`，缺省为未回答） |
 | 自动下载 | 是 / 否 | `DazzleUpdaterAutomaticDownloads` | `AutomaticDownloads`（DWORD `1`/`0`） | `AutomaticDownloads`（`1`/`0`） |
 | 跳过的版本 | 版本号或无 | `DazzleUpdaterSkippedVersion` | `SkippedVersion`（`REG_SZ`） | `SkippedVersion` |
+| 检查间隔 | 秒（缺省 86400） | `DazzleUpdaterCheckInterval` | `CheckInterval`（`REG_QWORD`） | `CheckInterval` |
+| 上次成功检查 | Unix 时间戳（秒） | `DazzleUpdaterLastCheckTime` | `LastCheckTime`（`REG_QWORD`） | `LastCheckTime` |
+| 连续失败次数 | 后台检查连续失败次数 | `DazzleUpdaterConsecutiveCheckFailures` | `ConsecutiveCheckFailures`（`REG_DWORD`） | `ConsecutiveCheckFailures` |
+| 下次重试时间 | 失败退避截止 Unix 时间戳（秒） | `DazzleUpdaterNextRetryTime` | `NextRetryTime`（`REG_QWORD`） | `NextRetryTime` |
+| 稍后提醒截止 | 稍后提醒截止 Unix 时间戳（秒） | `DazzleUpdaterSnoozeUntil` | `SnoozeUntil`（`REG_QWORD`） | `SnoozeUntil` |
+| 稍后提醒版本 | 被稍后提醒的版本号 | `DazzleUpdaterSnoozedVersion` | `SnoozedVersion`（`REG_SZ`） | `SnoozedVersion` |
 
 macOS 首次读写时会迁移旧前缀的偏好键；新键已存在时以新值为准，并删除旧键，避免清除设置后旧值再次生效。
 
@@ -165,9 +200,22 @@ macOS 首次读写时会迁移旧前缀的偏好键；新键已存在时以新�
 把回答留在内存中——同一次运行内行为一致，但进程退出后不保留（`UiPreferredLanguages()` 也返回空列表，文案回退为英文）。
 
 - **macOS**：已实现 `updater_ui_preferences_macos.mm`（`NSUserDefaults` 标准域）；当以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 构建时，该文件随 `updater_ui_*` 一并被剔除，偏好退回内存默认实现。
-- **Windows**：已实现 `updater_ui_preferences_windows.cpp`（`HKCU\Software\{公司名}\{应用名}\dazzle_updater`，无 `CompanyName` 时退化为 `HKCU\Software\{应用名}\dazzle_updater`，公司名/应用名取自 `VERSIONINFO` 并在缺失时回退到可执行文件名；系统首选语言通过 Win32 MUI 首选 UI 语言接口读取），不依赖 WinUI 3。因此 `DAZZLE_WITH_UPDATER_UI=ON` 且缺少 Windows App SDK 时偏好仍持久化落盘；仅当显式以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 裁掉整个 UI 模块时，才退回内存默认实现。`ResetPreferences()` 只删除当前应用子键下的这三个值，不影响其它应用或同键中的其它键值。
+- **Windows**：已实现 `updater_ui_preferences_windows.cpp`（`HKCU\Software\{公司名}\{应用名}\dazzle_updater`，无 `CompanyName` 时退化为 `HKCU\Software\{应用名}\dazzle_updater`，公司名/应用名取自 `VERSIONINFO` 并在缺失时回退到可执行文件名；系统首选语言通过 Win32 MUI 首选 UI 语言接口读取），不依赖 WinUI 3。因此 `DAZZLE_WITH_UPDATER_UI=ON` 且缺少 Windows App SDK 时偏好仍持久化落盘；仅当显式以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 裁掉整个 UI 模块时，才退回内存默认实现。`ResetPreferences()` 只删除当前应用子键下 `dazzle_updater` 管理的这些值，不影响其它应用或同键中的其它键值。
 - **Linux**：已实现 `updater_ui_preferences_linux.cpp`（`$XDG_CONFIG_HOME/dazzle/<应用名>.conf`，缺省 `~/.config/dazzle/<应用名>.conf`，文件名取可执行文件名），不依赖 GSettings、dconf 或 GTK 4。因此 `DAZZLE_WITH_UPDATER_UI=ON` 且缺少 GTK 4 时，偏好仍持久化落盘；仅当显式以 `-DDAZZLE_WITH_UPDATER_UI=OFF` 裁掉整个 UI 模块时，才退回内存默认实现。
 - **iOS / Android / OHOS**：无平台文件，均使用跨平台内存默认实现。
+
+## 定时检查、失败退避与稍后提醒
+
+core 提供统一的到期判断与调度入口，不内置常驻系统定时器；宿主可在应用启动、定时器触发或系统睡眠恢复时调用 `CheckForUpdatesIfDue()`，并依据 `GetNextUpdateCheckDelaySeconds()` 安排下一次唤醒：
+
+- **检查间隔**：默认 24 小时（`86400` 秒），通过 `SetUpdateCheckInterval(seconds)` 配置并持久化；`0` 恢复默认，负数忽略，正数夹紧到 `[3600, 31536000]` 秒（1 小时至 365 天）。无论手动还是后台检查，只要检查成功即刷新 `LastCheckTime` 并清零失败退避。
+- **失败退避与抖动**：后台检查失败时递增连续失败次数，按有界指数退避计算下次允许重试时间——基础间隔从 5 分钟（`300` 秒）起每次翻倍，上限 24 小时（`86400` 秒），并叠加 `±20%` 的有界确定性抖动（由应用名、失败次数与时间戳派生），避免多端同时重试。手动或后台检查一旦成功即清零退避状态。
+- **稍后提醒（Snooze）**：用户在 Available、Downloaded 或 Ready 窗口点击“以后再说”/关闭窗口时，记录当前版本号与稍后提醒截止时间（默认顺延一个检查间隔），宿主也可通过 `SnoozeUpdateReminder(seconds)` 显式设置（上限 30 天，`0` 立即清除）。在稍后提醒期内，`CheckForUpdatesIfDue()` 不发起定时检查，同一版本的后台检查也不再弹窗；到期后自动重新提示。发现**更新的版本**、用户点击“跳过此版本”、用户发起手动 `CheckForUpdates()`、检查结果为已是最新，或调用 `ResetPreferences()` 时均会清除稍后提醒。
+- **跳过版本 vs 稍后提醒**：跳过版本会跨检查周期持久忽略该版本号，直到出现更新的版本（或手动检查）；稍后提醒只在截止时间前暂缓提示，到期后仍可提醒同一版本。更新的版本同时覆盖两者。
+- **拒绝自动检查**：用户拒绝自动检查后，`IsUpdateCheckDue()` 恒为 `false`，`GetNextUpdateCheckDelaySeconds()` 返回 `-1`，`CheckForUpdatesIfDue()` 与 `CheckForUpdatesInBackground()` 均不发送任何网络请求；手动 `CheckForUpdates()` 仍可正常检查，并在后台检查进行中时接管其结果。
+- **睡眠恢复、连续唤醒与时钟回拨**：
+  - 睡眠恢复后墙钟大幅前进时，仅触发一次检查，不会按错过的周期连发多次补检；检查或下载进行中及窗口可见时，连续唤醒不会产生重复请求。
+  - 运行期内同时结合单调时钟与墙钟追踪剩余等待时间：系统墙钟向前跳变时按较大经过时间推进（兼容休眠期间单调时钟暂停），系统墙钟向后回拨时按单调时钟保持剩余时间并重新锚定持久化时间戳；跨进程重启遇到未来时间戳时按回拨差值/退避上限归一化，既不会把下次检查推迟到遥远未来，也不会因回拨立即重复请求。
 
 典型用法：
 

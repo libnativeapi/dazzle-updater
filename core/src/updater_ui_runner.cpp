@@ -1,7 +1,9 @@
 #include "updater_ui_runner.h"
 
+#include <algorithm>
 #include <chrono>
 #include <future>
+#include <limits>
 #include <utility>
 
 #include "foundation/system.h"
@@ -18,11 +20,105 @@ namespace {
 /// is what this loop is for (../specs/updater-ui.md, "窗口与流程").
 constexpr int kProgressIntervalMs = 100;
 
+/// Exponential failure backoff: 5m, 10m, 20m, 40m, ..., capped at 24h, with ±20%
+/// deterministic bounded jitter.
+constexpr int64_t kInitialBackoffSeconds = 300;
+constexpr int64_t kMaxBackoffSeconds = 86400;
+constexpr int32_t kMaxTrackedFailures = 30;
+
+class SystemUiClock final : public UiClock {
+ public:
+  int64_t WallNowSeconds() const override {
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::seconds>(now).count();
+  }
+
+  int64_t MonotonicNowSeconds() const override {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::seconds>(now).count();
+  }
+};
+
+uint64_t SplitMix64(uint64_t x) {
+  x += 0x9e3779b97f4a7c15ULL;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+  return x ^ (x >> 31);
+}
+
+int64_t BaseBackoffSeconds(int32_t failures) {
+  if (failures <= 0) {
+    return 0;
+  }
+  const int shift = failures - 1 > 10 ? 10 : (failures - 1);
+  const int64_t delay = kInitialBackoffSeconds << shift;
+  return delay > kMaxBackoffSeconds ? kMaxBackoffSeconds : delay;
+}
+
+int64_t BackoffMaxJitterSeconds(int64_t base) { return base / 5; }
+
+int64_t BackoffUpperBoundSeconds(int32_t failures) {
+  const int64_t base = BaseBackoffSeconds(failures);
+  return base + BackoffMaxJitterSeconds(base);
+}
+
+int64_t ComputeBackoffDelaySeconds(int32_t failures, int64_t now_wall,
+                                   const std::string& app_name) {
+  const int64_t base = BaseBackoffSeconds(failures);
+  if (base <= 0) {
+    return 0;
+  }
+  const int64_t max_jitter = BackoffMaxJitterSeconds(base);
+  if (max_jitter <= 0) {
+    return base;
+  }
+  uint64_t seed = SplitMix64(static_cast<uint64_t>(now_wall));
+  seed ^= SplitMix64(static_cast<uint64_t>(failures));
+  for (unsigned char ch : app_name) {
+    seed = SplitMix64(seed ^ static_cast<uint64_t>(ch));
+  }
+  const uint64_t span = static_cast<uint64_t>(max_jitter) * 2ULL + 1ULL;
+  const int64_t jitter = static_cast<int64_t>(SplitMix64(seed) % span) - max_jitter;
+  return base + jitter;
+}
+
+int64_t SafeAddSeconds(int64_t a, int64_t b) {
+  if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) {
+    return std::numeric_limits<int64_t>::max();
+  }
+  if (b < 0 && a < std::numeric_limits<int64_t>::min() - b) {
+    return std::numeric_limits<int64_t>::min();
+  }
+  return a + b;
+}
+
+int64_t ClampIntervalSeconds(int64_t seconds) {
+  if (seconds <= 0) {
+    return kDefaultUpdateCheckIntervalSeconds;
+  }
+  if (seconds < kMinUpdateCheckIntervalSeconds) {
+    return kMinUpdateCheckIntervalSeconds;
+  }
+  if (seconds > kMaxUpdateCheckIntervalSeconds) {
+    return kMaxUpdateCheckIntervalSeconds;
+  }
+  return seconds;
+}
+
 }  // namespace
 
+UiClock& GetSystemUiClock() {
+  static SystemUiClock clock;
+  return clock;
+}
+
 UiRunner::UiRunner(UiBackend& backend, UpdaterPort& port, UiPreferencesStore& preferences,
-                   const UiStrings& strings)
-    : backend_(backend), port_(port), preferences_store_(preferences), strings_(strings) {
+                   const UiStrings& strings, UiClock& clock)
+    : backend_(backend),
+      port_(port),
+      preferences_store_(preferences),
+      strings_(strings),
+      clock_(clock) {
   // The backend reports button presses back here, from its own UI thread.
   backend_.SetEventSink([this](const UiEvent& event) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -55,6 +151,78 @@ bool UiRunner::CheckForUpdates() {
 bool UiRunner::CheckForUpdatesInBackground() {
   std::lock_guard<std::mutex> lock(mutex_);
   return CheckForUpdatesInBackgroundLocked();
+}
+
+bool UiRunner::CheckForUpdatesIfDue() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return CheckForUpdatesIfDueLocked();
+}
+
+bool UiRunner::IsUpdateCheckDue() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return NextCheckDelaySecondsLocked(/*persist_if_normalized=*/false) == 0;
+}
+
+int64_t UiRunner::GetNextUpdateCheckDelaySeconds() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return NextCheckDelaySecondsLocked(/*persist_if_normalized=*/false);
+}
+
+int64_t UiRunner::GetLastUpdateCheckTime() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  LoadPreferencesLocked();
+  NormalizeClockLocked(/*persist_if_normalized=*/false);
+  return preferences_.last_check_time;
+}
+
+void UiRunner::SetUpdateCheckInterval(int64_t seconds) {
+  if (seconds < 0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  LoadPreferencesLocked();
+  preferences_.check_interval_seconds = seconds == 0 ? 0 : ClampIntervalSeconds(seconds);
+  preferences_store_.Write(preferences_);
+}
+
+int64_t UiRunner::GetUpdateCheckInterval() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  LoadPreferencesLocked();
+  return EffectiveCheckIntervalLocked();
+}
+
+void UiRunner::SnoozeUpdateReminder(int64_t seconds) {
+  if (seconds < 0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  LoadPreferencesLocked();
+  if (seconds == 0) {
+    ClearSnoozeLocked(/*persist=*/true);
+    return;
+  }
+  const int64_t clamped = std::min<int64_t>(seconds, kMaxSnoozeSeconds);
+  const std::string version = port_.IsUpdateAvailable() ? port_.GetUpdateVersion() : std::string();
+  SetSnoozeLocked(clamped, version, /*persist=*/true);
+}
+
+int64_t UiRunner::GetSnoozeUntil() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  LoadPreferencesLocked();
+  NormalizeClockLocked(/*persist_if_normalized=*/false);
+  if (!snooze_anchor_.active) {
+    return 0;
+  }
+  const int64_t now_wall = clock_.WallNowSeconds();
+  const int64_t now_mono = clock_.MonotonicNowSeconds();
+  const int64_t elapsed_mono = std::max<int64_t>(0, now_mono - snooze_anchor_.mono_ref);
+  const int64_t elapsed_wall =
+      now_wall >= snooze_anchor_.wall_ref ? (now_wall - snooze_anchor_.wall_ref) : 0;
+  const int64_t elapsed = std::max(elapsed_wall, elapsed_mono);
+  if (elapsed >= snooze_anchor_.remaining_at_ref) {
+    return 0;
+  }
+  return preferences_.snooze_until;
 }
 
 bool UiRunner::IsVisible() const {
@@ -183,6 +351,11 @@ void UiRunner::ResetPreferences() {
   std::lock_guard<std::mutex> lock(mutex_);
   preferences_ = UiPreferences{};
   preferences_loaded_ = true;  // these defaults are the answers now, not a stale read
+  clock_normalized_dirty_ = false;
+  last_check_tracker_ = {};
+  retry_anchor_ = {};
+  snooze_anchor_ = {};
+  ++preferences_generation_;
   preferences_store_.Write(preferences_);
 }
 
@@ -208,6 +381,8 @@ bool UiRunner::CheckForUpdatesLocked() {
     backend_.BringToFront();
     return true;
   }
+  // A manual check explicitly supersedes any active remind-later snooze.
+  ClearSnoozeLocked(/*persist=*/true);
   if (!ignored_download_ && port_.IsUpdateDownloaded()) {
     // Downloaded earlier in this process and kept for later: showing it again is what
     // the user asked for, and a new check would make Updater throw it away.
@@ -263,10 +438,42 @@ bool UiRunner::CheckForUpdatesInBackgroundLocked() {
   return true;
 }
 
+bool UiRunner::CheckForUpdatesIfDueLocked() {
+  LoadPreferencesLocked();
+  if (!backend_.IsAvailable()) {
+    return false;
+  }
+  if (visible_) {
+    return true;  // nothing to do: the user is already looking at this round
+  }
+  if (!ignored_download_ && port_.IsUpdateDownloaded()) {
+    return true;  // the package is here; a silent check has nothing to add
+  }
+  if (!preferences_.automatic_checks_answered) {
+    // First-run permission prompt before any automatic background check.
+    InvalidateRoundLocked();
+    permission_downloads_ = false;
+    ShowLocked(UiState::kPermission);
+    return true;
+  }
+  if (!preferences_.automatic_checks) {
+    return true;  // the user said no: send no background request
+  }
+  if (download_in_flight_ || check_in_flight_) {
+    return true;  // already running a check or a silent download
+  }
+  if (NextCheckDelaySecondsLocked(/*persist_if_normalized=*/true) > 0) {
+    return true;  // not due yet (interval, backoff, or snooze)
+  }
+  StartCheckLocked(/*show_result=*/false);
+  return true;
+}
+
 void UiRunner::StartCheckLocked(bool show_result) {
   InvalidateRoundLocked();
   check_in_flight_ = true;
   check_round_ = round_;
+  check_prefs_generation_ = preferences_generation_;
   check_show_result_ = show_result;
   if (show_result) {
     ShowLocked(UiState::kChecking);
@@ -303,38 +510,136 @@ void UiRunner::RunCheck() {
 
   std::lock_guard<std::mutex> lock(mutex_);
   check_in_flight_ = false;
-  if (check_round_ != round_) {
-    return;  // the window was closed, or a later round took over: the answer is dropped
-  }
+  const bool prefs_still_valid = check_prefs_generation_ == preferences_generation_;
+  const bool round_active = check_round_ == round_;
+
   if (!checked) {
-    if (check_show_result_) {
+    if (prefs_still_valid && !check_show_result_) {
+      const int64_t now_wall = clock_.WallNowSeconds();
+      const int64_t now_mono = clock_.MonotonicNowSeconds();
+      preferences_.consecutive_check_failures =
+          std::min<int32_t>(preferences_.consecutive_check_failures + 1, kMaxTrackedFailures);
+      const int64_t delay = ComputeBackoffDelaySeconds(preferences_.consecutive_check_failures,
+                                                       now_wall, AppNameLocked());
+      preferences_.next_retry_time = SafeAddSeconds(now_wall, delay);
+      retry_anchor_ = {true, now_wall, now_mono, delay};
+      clock_normalized_dirty_ = false;
+      preferences_store_.Write(preferences_);
+    }
+    if (round_active && check_show_result_) {
       ShowErrorLocked(UiErrorStep::kCheck);
     }
     return;
   }
+
+  // Check succeeded (whether manual or background): record last successful check time
+  // and clear failure backoff unless ResetPreferences() happened while the check ran.
+  bool prefs_dirty = false;
+  if (prefs_still_valid) {
+    const int64_t now_wall = clock_.WallNowSeconds();
+    const int64_t now_mono = clock_.MonotonicNowSeconds();
+    NormalizeClockLocked(/*persist_if_normalized=*/false);
+    preferences_.last_check_time = now_wall > 0 ? now_wall : 0;
+    last_check_tracker_ = {preferences_.last_check_time > 0, now_wall, now_mono, 0};
+    preferences_.consecutive_check_failures = 0;
+    preferences_.next_retry_time = 0;
+    retry_anchor_ = {};
+    prefs_dirty = true;
+  }
+
   if (!port_.IsUpdateAvailable()) {
-    if (check_show_result_) {
+    if (prefs_still_valid &&
+        (preferences_.snooze_until > 0 || !preferences_.snoozed_version.empty())) {
+      preferences_.snooze_until = 0;
+      preferences_.snoozed_version.clear();
+      snooze_anchor_ = {};
+      prefs_dirty = true;
+    }
+    if (prefs_dirty) {
+      clock_normalized_dirty_ = false;
+      preferences_store_.Write(preferences_);
+    }
+    if (round_active && check_show_result_) {
       ShowLocked(UiState::kUpToDate);
     }
     return;
   }
 
+  if (!round_active) {
+    if (prefs_dirty) {
+      clock_normalized_dirty_ = false;
+      preferences_store_.Write(preferences_);
+    }
+    return;  // the window was closed, or a later round took over: the answer is dropped
+  }
+
   if (check_show_result_) {
     // A check the user asked for: every answer is shown, including a skipped version.
+    if (prefs_dirty) {
+      clock_normalized_dirty_ = false;
+      preferences_store_.Write(preferences_);
+    }
     ShowLocked(UiState::kAvailable);
     return;
   }
 
-  // A silent check: only an update the user has not skipped is shown. Nothing is shown
-  // when the version is the skipped one, and a newer version supersedes the skip.
+  // A silent check: only an update the user has not skipped or actively snoozed is shown.
+  // A newer version supersedes both skip and snooze.
   const std::string found = port_.GetUpdateVersion();
   if (!preferences_.skipped_version.empty()) {
     if (preferences_.skipped_version == found) {
+      if (prefs_dirty) {
+        clock_normalized_dirty_ = false;
+        preferences_store_.Write(preferences_);
+      }
       return;
     }
-    preferences_.skipped_version.clear();
+    if (prefs_still_valid) {
+      preferences_.skipped_version.clear();
+      prefs_dirty = true;
+    }
+  }
+
+  if (prefs_still_valid && snooze_anchor_.active) {
+    const int64_t now_wall = clock_.WallNowSeconds();
+    const int64_t now_mono = clock_.MonotonicNowSeconds();
+    const int64_t elapsed_mono = std::max<int64_t>(0, now_mono - snooze_anchor_.mono_ref);
+    const int64_t elapsed_wall =
+        now_wall >= snooze_anchor_.wall_ref ? (now_wall - snooze_anchor_.wall_ref) : 0;
+    const bool snooze_active = std::max(elapsed_wall, elapsed_mono) < snooze_anchor_.remaining_at_ref;
+    if (snooze_active) {
+      if (!preferences_.snoozed_version.empty() && preferences_.snoozed_version != found) {
+        // Newer version supersedes snooze.
+        preferences_.snooze_until = 0;
+        preferences_.snoozed_version.clear();
+        snooze_anchor_ = {};
+        prefs_dirty = true;
+      } else {
+        if (prefs_dirty) {
+          clock_normalized_dirty_ = false;
+          preferences_store_.Write(preferences_);
+        }
+        return;
+      }
+    } else {
+      preferences_.snooze_until = 0;
+      preferences_.snoozed_version.clear();
+      snooze_anchor_ = {};
+      prefs_dirty = true;
+    }
+  } else if (prefs_still_valid &&
+             (preferences_.snooze_until > 0 || !preferences_.snoozed_version.empty())) {
+    preferences_.snooze_until = 0;
+    preferences_.snoozed_version.clear();
+    snooze_anchor_ = {};
+    prefs_dirty = true;
+  }
+
+  if (prefs_dirty) {
+    clock_normalized_dirty_ = false;
     preferences_store_.Write(preferences_);
   }
+
   if (port_.GetUpdateAction() != "open-store" && automatic_downloads_allowed_ &&
       preferences_.automatic_downloads) {
     StartDownloadLocked(/*silent=*/true);
@@ -472,6 +777,7 @@ void UiRunner::OnEventLocked(const UiEvent& event) {
     case UiState::kDownloaded:
       switch (event.kind) {
         case UiEventKind::kPrimary:
+          ClearSnoozeLocked(/*persist=*/true);
           if (state_ == UiState::kAvailable) {
             if (port_.GetUpdateAction() == "open-store") {
               StartOpenStoreLocked();
@@ -484,6 +790,7 @@ void UiRunner::OnEventLocked(const UiEvent& event) {
           break;
         case UiEventKind::kSkip:
           preferences_.skipped_version = port_.GetUpdateVersion();
+          ClearSnoozeLocked(/*persist=*/false);
           preferences_store_.Write(preferences_);
           // Skipping an update that is already downloaded also drops it: Updater keeps
           // the file until its next check, so this module stops offering it.
@@ -493,8 +800,11 @@ void UiRunner::OnEventLocked(const UiEvent& event) {
         case UiEventKind::kSecondary:  // Later
         case UiEventKind::kCancel:
         case UiEventKind::kClose:
-          // Later on Downloaded, and on Ready, keeps the package for the rest of the
-          // process: Updater still has it, and CheckForUpdates() shows it again.
+          // Later on Available/Downloaded snoozes automatic prompts for this version
+          // until the next interval (or until a newer version / manual check). On
+          // Downloaded, the package stays in Updater's cache for the rest of the process.
+          SetSnoozeLocked(EffectiveCheckIntervalLocked(), port_.GetUpdateVersion(),
+                          /*persist=*/true);
           HideLocked();
           break;
         default:
@@ -521,11 +831,14 @@ void UiRunner::OnEventLocked(const UiEvent& event) {
     case UiState::kReady:
       switch (event.kind) {
         case UiEventKind::kPrimary:
+          ClearSnoozeLocked(/*persist=*/true);
           StartInstallLocked();
           break;
         case UiEventKind::kSecondary:
         case UiEventKind::kCancel:
         case UiEventKind::kClose:
+          SetSnoozeLocked(EffectiveCheckIntervalLocked(), port_.GetUpdateVersion(),
+                          /*persist=*/true);
           HideLocked();
           break;
         default:
@@ -619,6 +932,277 @@ void UiRunner::LoadPreferencesLocked() const {
   }
   preferences_ = preferences_store_.Read();
   preferences_loaded_ = true;
+  InitTrackersFromPreferencesLocked(/*persist_if_normalized=*/false);
+}
+
+void UiRunner::InitTrackersFromPreferencesLocked(bool persist_if_normalized) const {
+  const int64_t now_wall = clock_.WallNowSeconds();
+  const int64_t now_mono = clock_.MonotonicNowSeconds();
+  bool changed = false;
+
+  int64_t rollback_delta = 0;
+  if (preferences_.last_check_time < 0) {
+    preferences_.last_check_time = 0;
+    changed = true;
+  } else if (preferences_.last_check_time > now_wall) {
+    // Wall clock jumped backwards between runs: shift persisted scheduling timestamps
+    // back by the observed rollback so next check is neither delayed indefinitely nor
+    // fired immediately as a duplicate.
+    rollback_delta = preferences_.last_check_time - now_wall;
+    preferences_.last_check_time = now_wall > 0 ? now_wall : 0;
+    changed = true;
+  }
+
+  if (preferences_.last_check_time > 0) {
+    last_check_tracker_.active = true;
+    last_check_tracker_.wall_ref = now_wall;
+    last_check_tracker_.mono_ref = now_mono;
+    last_check_tracker_.base_elapsed =
+        now_wall >= preferences_.last_check_time ? (now_wall - preferences_.last_check_time) : 0;
+  } else {
+    last_check_tracker_ = {};
+  }
+
+  if (preferences_.consecutive_check_failures < 0) {
+    preferences_.consecutive_check_failures = 0;
+    changed = true;
+  } else if (preferences_.consecutive_check_failures > kMaxTrackedFailures) {
+    preferences_.consecutive_check_failures = kMaxTrackedFailures;
+    changed = true;
+  }
+
+  if (preferences_.next_retry_time < 0) {
+    preferences_.next_retry_time = 0;
+    changed = true;
+  } else if (preferences_.next_retry_time > 0) {
+    if (rollback_delta > 0) {
+      preferences_.next_retry_time = preferences_.next_retry_time > rollback_delta
+                                         ? (preferences_.next_retry_time - rollback_delta)
+                                         : 0;
+      changed = true;
+    }
+    const int32_t failures =
+        preferences_.consecutive_check_failures > 0 ? preferences_.consecutive_check_failures : 1;
+    const int64_t max_backoff = BackoffUpperBoundSeconds(failures);
+    const int64_t max_retry_wall = SafeAddSeconds(now_wall, max_backoff);
+    if (preferences_.next_retry_time > max_retry_wall) {
+      preferences_.next_retry_time = max_retry_wall;
+      changed = true;
+    }
+  }
+  if (preferences_.next_retry_time > now_wall) {
+    retry_anchor_ = {true, now_wall, now_mono, preferences_.next_retry_time - now_wall};
+  } else {
+    if (preferences_.next_retry_time > 0) {
+      preferences_.next_retry_time = 0;
+      changed = true;
+    }
+    retry_anchor_ = {};
+  }
+
+  if (preferences_.snooze_until < 0) {
+    preferences_.snooze_until = 0;
+    preferences_.snoozed_version.clear();
+    changed = true;
+  } else if (preferences_.snooze_until > 0) {
+    if (rollback_delta > 0) {
+      preferences_.snooze_until = preferences_.snooze_until > rollback_delta
+                                      ? (preferences_.snooze_until - rollback_delta)
+                                      : 0;
+      changed = true;
+    }
+    const int64_t max_snooze_wall = SafeAddSeconds(now_wall, kMaxSnoozeSeconds);
+    if (preferences_.snooze_until > max_snooze_wall) {
+      const int64_t fallback_snooze =
+          std::min(EffectiveCheckIntervalLocked(), kMaxSnoozeSeconds);
+      preferences_.snooze_until = SafeAddSeconds(now_wall, fallback_snooze);
+      changed = true;
+    }
+  }
+  if (preferences_.snooze_until > now_wall) {
+    snooze_anchor_ = {true, now_wall, now_mono, preferences_.snooze_until - now_wall};
+  } else {
+    if (preferences_.snooze_until > 0 || !preferences_.snoozed_version.empty()) {
+      preferences_.snooze_until = 0;
+      preferences_.snoozed_version.clear();
+      changed = true;
+    }
+    snooze_anchor_ = {};
+  }
+
+  if (changed) {
+    clock_normalized_dirty_ = true;
+    if (persist_if_normalized) {
+      preferences_store_.Write(preferences_);
+      clock_normalized_dirty_ = false;
+    }
+  }
+}
+
+void UiRunner::NormalizeClockLocked(bool persist_if_normalized) const {
+  const int64_t now_wall = clock_.WallNowSeconds();
+  const int64_t now_mono = clock_.MonotonicNowSeconds();
+  bool changed = false;
+
+  if (last_check_tracker_.active && now_wall < last_check_tracker_.wall_ref) {
+    // Same-process backwards wall-clock jump: preserve true monotonic elapsed time and
+    // re-anchor both the tracker and the persisted wall timestamp.
+    const int64_t step = std::max<int64_t>(0, now_mono - last_check_tracker_.mono_ref);
+    last_check_tracker_.base_elapsed = SafeAddSeconds(last_check_tracker_.base_elapsed, step);
+    last_check_tracker_.wall_ref = now_wall;
+    last_check_tracker_.mono_ref = now_mono;
+    if (now_wall >= last_check_tracker_.base_elapsed) {
+      preferences_.last_check_time = now_wall - last_check_tracker_.base_elapsed;
+    } else {
+      preferences_.last_check_time = now_wall > 0 ? now_wall : 0;
+    }
+    changed = true;
+  }
+
+  if (retry_anchor_.active) {
+    if (now_wall < retry_anchor_.wall_ref) {
+      const int64_t step = std::max<int64_t>(0, now_mono - retry_anchor_.mono_ref);
+      const int64_t remaining = std::max<int64_t>(0, retry_anchor_.remaining_at_ref - step);
+      if (remaining > 0) {
+        retry_anchor_ = {true, now_wall, now_mono, remaining};
+        preferences_.next_retry_time = SafeAddSeconds(now_wall, remaining);
+      } else {
+        retry_anchor_ = {};
+        preferences_.next_retry_time = 0;
+      }
+      changed = true;
+    } else {
+      const int64_t elapsed =
+          std::max(now_wall - retry_anchor_.wall_ref, std::max<int64_t>(0, now_mono - retry_anchor_.mono_ref));
+      if (elapsed >= retry_anchor_.remaining_at_ref) {
+        retry_anchor_ = {};
+        if (preferences_.next_retry_time != 0) {
+          preferences_.next_retry_time = 0;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (snooze_anchor_.active) {
+    if (now_wall < snooze_anchor_.wall_ref) {
+      const int64_t step = std::max<int64_t>(0, now_mono - snooze_anchor_.mono_ref);
+      const int64_t remaining = std::max<int64_t>(0, snooze_anchor_.remaining_at_ref - step);
+      if (remaining > 0) {
+        snooze_anchor_ = {true, now_wall, now_mono, remaining};
+        preferences_.snooze_until = SafeAddSeconds(now_wall, remaining);
+      } else {
+        snooze_anchor_ = {};
+        preferences_.snooze_until = 0;
+        preferences_.snoozed_version.clear();
+      }
+      changed = true;
+    } else {
+      const int64_t elapsed = std::max(now_wall - snooze_anchor_.wall_ref,
+                                       std::max<int64_t>(0, now_mono - snooze_anchor_.mono_ref));
+      if (elapsed >= snooze_anchor_.remaining_at_ref) {
+        snooze_anchor_ = {};
+        if (preferences_.snooze_until != 0 || !preferences_.snoozed_version.empty()) {
+          preferences_.snooze_until = 0;
+          preferences_.snoozed_version.clear();
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (changed) {
+    clock_normalized_dirty_ = true;
+  }
+  if (persist_if_normalized && clock_normalized_dirty_) {
+    preferences_store_.Write(preferences_);
+    clock_normalized_dirty_ = false;
+  }
+}
+
+int64_t UiRunner::EffectiveCheckIntervalLocked() const {
+  return ClampIntervalSeconds(preferences_.check_interval_seconds);
+}
+
+int64_t UiRunner::NextCheckDelaySecondsLocked(bool persist_if_normalized) const {
+  LoadPreferencesLocked();
+  if (!backend_.IsAvailable()) {
+    return -1;
+  }
+  if (preferences_.automatic_checks_answered && !preferences_.automatic_checks) {
+    return -1;
+  }
+  NormalizeClockLocked(persist_if_normalized);
+
+  const int64_t now_wall = clock_.WallNowSeconds();
+  const int64_t now_mono = clock_.MonotonicNowSeconds();
+  const int64_t interval = EffectiveCheckIntervalLocked();
+
+  int64_t interval_rem = 0;
+  if (last_check_tracker_.active) {
+    const int64_t step_wall =
+        now_wall >= last_check_tracker_.wall_ref ? (now_wall - last_check_tracker_.wall_ref) : 0;
+    const int64_t step_mono = std::max<int64_t>(0, now_mono - last_check_tracker_.mono_ref);
+    const int64_t total_elapsed =
+        SafeAddSeconds(last_check_tracker_.base_elapsed, std::max(step_wall, step_mono));
+    interval_rem = total_elapsed < interval ? (interval - total_elapsed) : 0;
+  }
+
+  int64_t retry_rem = 0;
+  if (retry_anchor_.active) {
+    const int64_t elapsed_wall =
+        now_wall >= retry_anchor_.wall_ref ? (now_wall - retry_anchor_.wall_ref) : 0;
+    const int64_t elapsed_mono = std::max<int64_t>(0, now_mono - retry_anchor_.mono_ref);
+    const int64_t elapsed = std::max(elapsed_wall, elapsed_mono);
+    retry_rem =
+        elapsed < retry_anchor_.remaining_at_ref ? (retry_anchor_.remaining_at_ref - elapsed) : 0;
+  }
+
+  int64_t snooze_rem = 0;
+  if (snooze_anchor_.active) {
+    const int64_t elapsed_wall =
+        now_wall >= snooze_anchor_.wall_ref ? (now_wall - snooze_anchor_.wall_ref) : 0;
+    const int64_t elapsed_mono = std::max<int64_t>(0, now_mono - snooze_anchor_.mono_ref);
+    const int64_t elapsed = std::max(elapsed_wall, elapsed_mono);
+    snooze_rem =
+        elapsed < snooze_anchor_.remaining_at_ref ? (snooze_anchor_.remaining_at_ref - elapsed) : 0;
+  }
+
+  const int64_t remaining = std::max({interval_rem, retry_rem, snooze_rem});
+  const bool busy = visible_ || check_in_flight_ || download_in_flight_ ||
+                    (!ignored_download_ && port_.IsUpdateDownloaded());
+  if (busy) {
+    return remaining > 0 ? remaining : interval;
+  }
+  if (!preferences_.automatic_checks_answered) {
+    return 0;
+  }
+  return remaining;
+}
+
+void UiRunner::ClearSnoozeLocked(bool persist) {
+  const bool had_snooze =
+      preferences_.snooze_until != 0 || !preferences_.snoozed_version.empty() || snooze_anchor_.active;
+  preferences_.snooze_until = 0;
+  preferences_.snoozed_version.clear();
+  snooze_anchor_ = {};
+  if (persist && had_snooze) {
+    clock_normalized_dirty_ = false;
+    preferences_store_.Write(preferences_);
+  }
+}
+
+void UiRunner::SetSnoozeLocked(int64_t duration_seconds, const std::string& version, bool persist) {
+  const int64_t clamped = std::clamp<int64_t>(duration_seconds, 1, kMaxSnoozeSeconds);
+  const int64_t now_wall = clock_.WallNowSeconds();
+  const int64_t now_mono = clock_.MonotonicNowSeconds();
+  preferences_.snooze_until = SafeAddSeconds(now_wall, clamped);
+  preferences_.snoozed_version = version;
+  snooze_anchor_ = {true, now_wall, now_mono, clamped};
+  if (persist) {
+    clock_normalized_dirty_ = false;
+    preferences_store_.Write(preferences_);
+  }
 }
 
 // --- the worker ---------------------------------------------------------------------

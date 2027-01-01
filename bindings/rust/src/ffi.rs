@@ -71,6 +71,14 @@ extern "C" {
 extern "C" {
     pub fn dazzle_updater_ui_check_for_updates() -> bool;
     pub fn dazzle_updater_ui_check_for_updates_in_background() -> bool;
+    pub fn dazzle_updater_ui_check_for_updates_if_due() -> bool;
+    pub fn dazzle_updater_ui_is_update_check_due() -> bool;
+    pub fn dazzle_updater_ui_get_next_update_check_delay_seconds() -> i64;
+    pub fn dazzle_updater_ui_get_last_update_check_time() -> i64;
+    pub fn dazzle_updater_ui_set_update_check_interval(seconds: i64);
+    pub fn dazzle_updater_ui_get_update_check_interval() -> i64;
+    pub fn dazzle_updater_ui_snooze_update_reminder(seconds: i64);
+    pub fn dazzle_updater_ui_get_snooze_until() -> i64;
     pub fn dazzle_updater_ui_is_visible() -> bool;
     pub fn dazzle_updater_ui_set_app_name(name: *const c_char);
     pub fn dazzle_updater_ui_get_app_name() -> *mut c_char;

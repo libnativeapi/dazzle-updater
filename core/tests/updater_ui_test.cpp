@@ -39,6 +39,7 @@
 using dazzle_updater::UiPreferences;
 using dazzle_updater::UiPreferencesStore;
 using dazzle_updater::internal::UiBackend;
+using dazzle_updater::internal::UiClock;
 using dazzle_updater::internal::UiContent;
 using dazzle_updater::internal::UiEvent;
 using dazzle_updater::internal::UiEventKind;
@@ -50,6 +51,31 @@ using dazzle_updater::internal::UpdaterPort;
 namespace {
 
 constexpr auto kWait = std::chrono::seconds(5);
+
+/// Controllable wall + monotonic clock for deterministic scheduling, backoff, snooze,
+/// sleep/resume and clock-rollback tests.
+class FakeClock final : public UiClock {
+ public:
+  explicit FakeClock(int64_t wall = 1700000000, int64_t mono = 1000)
+      : wall_(wall), mono_(mono) {}
+
+  int64_t WallNowSeconds() const override { return wall_.load(); }
+  int64_t MonotonicNowSeconds() const override { return mono_.load(); }
+
+  void Advance(int64_t seconds) {
+    wall_.fetch_add(seconds);
+    mono_.fetch_add(seconds);
+  }
+
+  void AdvanceWallOnly(int64_t seconds) { wall_.fetch_add(seconds); }
+  void AdvanceMonotonicOnly(int64_t seconds) { mono_.fetch_add(seconds); }
+  void SetWall(int64_t wall) { wall_.store(wall); }
+  void SetMonotonic(int64_t mono) { mono_.store(mono); }
+
+ private:
+  std::atomic<int64_t> wall_;
+  std::atomic<int64_t> mono_;
+};
 
 /// What a test's user has told UpdaterUI before the round starts.
 class MemoryStore final : public UiPreferencesStore {
@@ -376,7 +402,7 @@ class Fixture {
  public:
   Fixture()
       : strings(dazzle_updater::internal::UiStringsFor({"en"})),
-        runner(new UiRunner(backend, port, store, strings)) {
+        runner(new UiRunner(backend, port, store, strings, clock)) {
     runner->SetAppName("Test App");
   }
 
@@ -397,6 +423,7 @@ class Fixture {
   RecordingBackend backend;
   ScriptedPort port;
   MemoryStore store;
+  FakeClock clock;
   UiRunner* runner;
 };
 
@@ -1337,4 +1364,557 @@ DAZZLE_TEST(apple_auto_unknown_origin_is_silent_in_background_and_visible_on_req
   updater.SetStoreAppId("");
   updater.SetTestFlightInviteCode("");
   updater.SetCurrentVersion("");
+}
+
+// --- scheduled checks, backoff, jitter, snooze & clock safety -----------------------
+
+DAZZLE_TEST(updater_ui_check_interval_defaults_clamping_persistence_and_reset) {
+  Fixture fixture;
+  EXPECT_EQ(fixture.runner->GetUpdateCheckInterval(),
+            dazzle_updater::kDefaultUpdateCheckIntervalSeconds);
+  EXPECT_EQ(fixture.Preferences().check_interval_seconds, 0);
+
+  // Below minimum is clamped to 1 hour.
+  fixture.runner->SetUpdateCheckInterval(60);
+  EXPECT_EQ(fixture.runner->GetUpdateCheckInterval(),
+            dazzle_updater::kMinUpdateCheckIntervalSeconds);
+  EXPECT_EQ(fixture.Preferences().check_interval_seconds,
+            dazzle_updater::kMinUpdateCheckIntervalSeconds);
+
+  // Negative values are ignored and leave the previous value intact.
+  fixture.runner->SetUpdateCheckInterval(-100);
+  EXPECT_EQ(fixture.runner->GetUpdateCheckInterval(),
+            dazzle_updater::kMinUpdateCheckIntervalSeconds);
+
+  // Above maximum is clamped to 365 days.
+  fixture.runner->SetUpdateCheckInterval(dazzle_updater::kMaxUpdateCheckIntervalSeconds * 10);
+  EXPECT_EQ(fixture.runner->GetUpdateCheckInterval(),
+            dazzle_updater::kMaxUpdateCheckIntervalSeconds);
+
+  // Valid custom interval persists.
+  fixture.runner->SetUpdateCheckInterval(7200);
+  EXPECT_EQ(fixture.runner->GetUpdateCheckInterval(), 7200);
+  EXPECT_EQ(fixture.Preferences().check_interval_seconds, 7200);
+
+  // Zero restores default (24h).
+  fixture.runner->SetUpdateCheckInterval(0);
+  EXPECT_EQ(fixture.runner->GetUpdateCheckInterval(),
+            dazzle_updater::kDefaultUpdateCheckIntervalSeconds);
+  EXPECT_EQ(fixture.Preferences().check_interval_seconds, 0);
+
+  // ResetPreferences clears interval, timestamps, backoff and snooze cleanly.
+  fixture.runner->SetUpdateCheckInterval(7200);
+  fixture.runner->SetAutomaticChecksEnabled(true);
+  fixture.port.has_update = false;
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  fixture.runner->WaitForIdle();
+  EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), fixture.clock.WallNowSeconds());
+  fixture.runner->SnoozeUpdateReminder(3600);
+  EXPECT_TRUE(fixture.runner->GetSnoozeUntil() > 0);
+
+  fixture.runner->ResetPreferences();
+  const UiPreferences reset = fixture.Preferences();
+  EXPECT_FALSE(reset.automatic_checks_answered);
+  EXPECT_EQ(reset.check_interval_seconds, 0);
+  EXPECT_EQ(reset.last_check_time, 0);
+  EXPECT_EQ(reset.consecutive_check_failures, 0);
+  EXPECT_EQ(reset.next_retry_time, 0);
+  EXPECT_EQ(reset.snooze_until, 0);
+  EXPECT_TRUE(reset.snoozed_version.empty());
+  EXPECT_EQ(fixture.runner->GetUpdateCheckInterval(),
+            dazzle_updater::kDefaultUpdateCheckIntervalSeconds);
+  EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), 0);
+  EXPECT_EQ(fixture.runner->GetSnoozeUntil(), 0);
+}
+
+DAZZLE_TEST(updater_ui_scheduled_check_prompts_first_run_and_respects_refusal) {
+  // First run: unanswered is due immediately so CheckForUpdatesIfDue shows permission prompt.
+  {
+    Fixture fixture;
+    fixture.port.has_update = false;
+    EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 0);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_EQ(static_cast<int>(fixture.backend.LastState()),
+              static_cast<int>(UiState::kPermission));
+    EXPECT_EQ(fixture.port.checks.load(), 0);
+    // While the permission window is visible, due is false and repeated calls do nothing.
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_TRUE(fixture.runner->GetNextUpdateCheckDelaySeconds() > 0);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_EQ(fixture.port.checks.load(), 0);
+
+    // Accepting runs the initial check and records last_check_time.
+    fixture.backend.Send(UiEventKind::kPrimary);
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), 1);
+    EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), fixture.clock.WallNowSeconds());
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(),
+              dazzle_updater::kDefaultUpdateCheckIntervalSeconds);
+  }
+
+  // Refusing automatic checks sends NO background request, while manual check still works.
+  {
+    Fixture fixture;
+    fixture.port.has_update = false;
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.backend.Send(UiEventKind::kSecondary);  // Don't Check
+    fixture.runner->WaitForIdle();
+
+    EXPECT_EQ(fixture.port.checks.load(), 0);
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), -1);
+
+    fixture.clock.Advance(dazzle_updater::kDefaultUpdateCheckIntervalSeconds * 10);
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), -1);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesInBackground());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), 0);
+
+    // Manual CheckForUpdates() still works and records last successful check time.
+    EXPECT_TRUE(fixture.runner->CheckForUpdates());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kUpToDate));
+    EXPECT_EQ(fixture.port.checks.load(), 1);
+    EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), fixture.clock.WallNowSeconds());
+  }
+}
+
+DAZZLE_TEST(updater_ui_scheduled_check_interval_and_rapid_wakeups_do_not_duplicate) {
+  Fixture fixture;
+  fixture.store.Write(Answered());
+  fixture.runner->SetUpdateCheckInterval(3600);
+  fixture.port.has_update = false;
+  fixture.port.GateChecks();
+
+  EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 0);
+
+  // Rapid repeated wakeups while check #1 is in flight produce only ONE request.
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  EXPECT_TRUE(fixture.port.AwaitCheckStarted());
+  EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+  EXPECT_TRUE(fixture.runner->GetNextUpdateCheckDelaySeconds() > 0);
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  }
+  fixture.port.Release();
+  fixture.runner->WaitForIdle();
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+
+  // Rapid repeated wakeups immediately after completion also do not duplicate.
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 3600);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  }
+  fixture.runner->WaitForIdle();
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+
+  // Just before due: still not due.
+  fixture.clock.Advance(3599);
+  EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 1);
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  fixture.runner->WaitForIdle();
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+
+  // Exactly due: runs check #2.
+  fixture.clock.Advance(1);
+  EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 0);
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  fixture.runner->WaitForIdle();
+  EXPECT_EQ(fixture.port.checks.load(), 2);
+  EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), fixture.clock.WallNowSeconds());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 3600);
+}
+
+DAZZLE_TEST(updater_ui_failure_backoff_is_exponential_jittered_bounded_and_resets_on_success) {
+  Fixture fixture;
+  fixture.store.Write(Answered());
+  fixture.port.check_ok = false;
+
+  // Expected base backoff sequence (seconds): 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 76800, 86400, 86400
+  const int64_t expected_bases[] = {
+      300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 76800, 86400, 86400};
+  int64_t prev_delay = 0;
+
+  for (size_t i = 0; i < sizeof(expected_bases) / sizeof(expected_bases[0]); ++i) {
+    EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), static_cast<int>(i + 1));
+    EXPECT_EQ(fixture.Preferences().consecutive_check_failures, static_cast<int32_t>(i + 1));
+
+    const int64_t delay = fixture.runner->GetNextUpdateCheckDelaySeconds();
+    const int64_t base = expected_bases[i];
+    const int64_t min_delay = base - base / 5;
+    const int64_t max_delay = base + base / 5;
+    EXPECT_TRUE(delay >= min_delay);
+    EXPECT_TRUE(delay <= max_delay);
+    if (i > 0 && expected_bases[i] > expected_bases[i - 1]) {
+      EXPECT_TRUE(delay > prev_delay);
+    }
+    prev_delay = delay;
+
+    // Not due 1 second before retry deadline.
+    fixture.clock.Advance(delay - 1);
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), static_cast<int>(i + 1));
+
+    // Advance the final second so the next iteration is due.
+    fixture.clock.Advance(1);
+    EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+  }
+
+  // Verify deterministic jitter varies across distinct wall timestamps / app names within bounds.
+  std::vector<int64_t> samples;
+  for (int i = 0; i < 6; ++i) {
+    Fixture probe;
+    probe.store.Write(Answered());
+    probe.clock.SetWall(1700000000 + i * 137);
+    probe.port.check_ok = false;
+    probe.runner->CheckForUpdatesIfDue();
+    probe.runner->WaitForIdle();
+    const int64_t d = probe.runner->GetNextUpdateCheckDelaySeconds();
+    EXPECT_TRUE(d >= 240 && d <= 360);
+    samples.push_back(d);
+  }
+  bool saw_variation = false;
+  for (size_t i = 1; i < samples.size(); ++i) {
+    if (samples[i] != samples[0]) {
+      saw_variation = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(saw_variation);
+
+  // Manual check succeeding clears failure backoff and updates last_check_time.
+  fixture.port.check_ok = true;
+  fixture.port.has_update = false;
+  EXPECT_TRUE(fixture.runner->CheckForUpdates());
+  EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kUpToDate));
+  fixture.backend.Send(UiEventKind::kPrimary);  // OK -> close
+  EXPECT_EQ(fixture.Preferences().consecutive_check_failures, 0);
+  EXPECT_EQ(fixture.Preferences().next_retry_time, 0);
+  EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), fixture.clock.WallNowSeconds());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(),
+            dazzle_updater::kDefaultUpdateCheckIntervalSeconds);
+}
+
+DAZZLE_TEST(updater_ui_snooze_later_expiry_newer_version_skip_and_manual_override) {
+  // 1. Clicking Later on Available sets snooze; same version suppressed until expiry;
+  //    a newer version supersedes snooze immediately.
+  {
+    Fixture fixture;
+    fixture.store.Write(Answered());
+    fixture.runner->SetUpdateCheckInterval(3600);
+    fixture.port.version = "1.2.3";
+    fixture.port.display_version = "1.2.3";
+
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kAvailable));
+
+    fixture.backend.Send(UiEventKind::kSecondary);  // Later
+    EXPECT_FALSE(fixture.runner->IsVisible());
+    EXPECT_EQ(fixture.Preferences().snoozed_version, "1.2.3");
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), fixture.clock.WallNowSeconds() + 3600);
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 3600);
+
+    // Explicit background check during snooze for the SAME version stays silent.
+    fixture.clock.Advance(1000);
+    const int draws_before = fixture.backend.Draws();
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesInBackground());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.backend.Draws(), draws_before);
+    EXPECT_FALSE(fixture.runner->IsVisible());
+
+    // Newer version (1.2.4) supersedes snooze immediately on background check!
+    fixture.port.version = "1.2.4";
+    fixture.port.display_version = "1.2.4";
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesInBackground());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kAvailable));
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), 0);
+    EXPECT_TRUE(fixture.Preferences().snoozed_version.empty());
+
+    // Clicking Skip clears snooze and permanently skips 1.2.4 across intervals.
+    fixture.backend.Send(UiEventKind::kSkip);
+    EXPECT_EQ(fixture.Preferences().skipped_version, "1.2.4");
+    EXPECT_EQ(fixture.Preferences().snooze_until, 0);
+    EXPECT_TRUE(fixture.Preferences().snoozed_version.empty());
+
+    fixture.clock.Advance(3600);
+    EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+    const int draws_after_skip = fixture.backend.Draws();
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.backend.Draws(), draws_after_skip);  // still skipped
+
+    // Newer version 1.2.5 supersedes skip as well.
+    fixture.clock.Advance(3600);
+    fixture.port.version = "1.2.5";
+    fixture.port.display_version = "1.2.5";
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kAvailable));
+    EXPECT_TRUE(fixture.Preferences().skipped_version.empty());
+  }
+
+  // 2. Snooze expiry re-prompts the same version; explicit API SnoozeUpdateReminder works;
+  //    manual CheckForUpdates clears snooze.
+  {
+    Fixture fixture;
+    fixture.store.Write(Answered());
+    fixture.runner->SetUpdateCheckInterval(3600);
+    fixture.port.version = "2.0.0";
+    fixture.port.display_version = "2.0.0";
+
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kAvailable));
+    fixture.backend.Send(UiEventKind::kSecondary);  // Later -> snooze 3600s
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), fixture.clock.WallNowSeconds() + 3600);
+
+    // Advance past snooze expiry -> due again -> prompts 2.0.0 again!
+    fixture.clock.Advance(3600);
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), 0);
+    EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kAvailable));
+    fixture.backend.Send(UiEventKind::kSecondary);
+
+    // Explicit API SnoozeUpdateReminder extends snooze beyond check interval.
+    fixture.runner->SnoozeUpdateReminder(7200);
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), fixture.clock.WallNowSeconds() + 7200);
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 7200);
+    fixture.runner->SnoozeUpdateReminder(-5);  // invalid negative ignored
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 7200);
+
+    // Manual CheckForUpdates clears snooze immediately.
+    EXPECT_TRUE(fixture.runner->CheckForUpdates());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kAvailable));
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), 0);
+    EXPECT_TRUE(fixture.Preferences().snoozed_version.empty());
+    fixture.backend.Send(UiEventKind::kSecondary);
+
+    // SnoozeUpdateReminder(0) clears snooze.
+    EXPECT_TRUE(fixture.runner->GetSnoozeUntil() > 0);
+    fixture.runner->SnoozeUpdateReminder(0);
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), 0);
+    EXPECT_TRUE(fixture.Preferences().snoozed_version.empty());
+  }
+
+  // 3. Clicking Later on Downloaded also persists snooze while keeping package for manual check.
+  {
+    Fixture fixture;
+    fixture.store.Write(Answered(/*automatic_downloads=*/true));
+    fixture.runner->SetUpdateCheckInterval(3600);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kDownloaded));
+
+    fixture.backend.Send(UiEventKind::kSecondary);  // Later
+    EXPECT_EQ(fixture.Preferences().snoozed_version, "1.2.3");
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), fixture.clock.WallNowSeconds() + 3600);
+
+    // Manual check clears snooze and re-shows Downloaded without re-checking.
+    const int checks = fixture.port.checks.load();
+    EXPECT_TRUE(fixture.runner->CheckForUpdates());
+    EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kDownloaded));
+    EXPECT_EQ(fixture.port.checks.load(), checks);
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), 0);
+  }
+}
+
+DAZZLE_TEST(updater_ui_sleep_resume_fires_once_without_burst) {
+  Fixture fixture;
+  fixture.store.Write(Answered());
+  fixture.runner->SetUpdateCheckInterval(3600);
+  fixture.port.has_update = false;
+
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  fixture.runner->WaitForIdle();
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 3600);
+
+  // Simulate 3-day system sleep where wall clock jumps +3 days but monotonic clock pauses
+  // (advances only 2 seconds).
+  fixture.clock.AdvanceWallOnly(3 * 86400);
+  fixture.clock.AdvanceMonotonicOnly(2);
+
+  EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 0);
+
+  // Multiple wake notifications fire only ONE check (no catch-up burst).
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  fixture.runner->WaitForIdle();
+  EXPECT_EQ(fixture.port.checks.load(), 2);
+  EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), fixture.clock.WallNowSeconds());
+  EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 3600);
+}
+
+DAZZLE_TEST(updater_ui_clock_rollback_same_process_never_stalls_or_duplicates) {
+  // 1. Rollback during normal check interval (small and huge backwards jumps).
+  {
+    Fixture fixture;
+    fixture.store.Write(Answered());
+    fixture.runner->SetUpdateCheckInterval(3600);
+    fixture.port.has_update = false;
+
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), 1);
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 3600);
+
+    // 100s pass monotonically, while wall clock jumps backwards by 10 years!
+    fixture.clock.AdvanceMonotonicOnly(100);
+    fixture.clock.AdvanceWallOnly(-10 * 365 * 86400);
+
+    // Must NOT fire a duplicate check AND must NOT push next check 10 years into the future.
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 3500);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), 1);
+
+    // Remaining 3500s elapse -> due on time.
+    fixture.clock.Advance(3500);
+    EXPECT_TRUE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), 2);
+  }
+
+  // 2. Rollback during failure backoff and snooze preserves remaining monotonic delay.
+  {
+    Fixture fixture;
+    fixture.store.Write(Answered());
+    fixture.port.check_ok = false;
+
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    const int64_t initial_backoff = fixture.runner->GetNextUpdateCheckDelaySeconds();
+    EXPECT_TRUE(initial_backoff >= 240 && initial_backoff <= 360);
+
+    fixture.clock.AdvanceMonotonicOnly(50);
+    fixture.clock.AdvanceWallOnly(-86400 * 30);
+
+    EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), initial_backoff - 50);
+    EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+    fixture.runner->WaitForIdle();
+    EXPECT_EQ(fixture.port.checks.load(), 1);
+
+    // Snooze rollback.
+    fixture.runner->SnoozeUpdateReminder(7200);
+    fixture.clock.AdvanceMonotonicOnly(200);
+    fixture.clock.AdvanceWallOnly(-86400 * 100);
+    EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), 7000);
+    EXPECT_EQ(fixture.runner->GetSnoozeUntil(), fixture.clock.WallNowSeconds() + 7000);
+  }
+}
+
+DAZZLE_TEST(updater_ui_clock_rollback_across_restarts_never_stalls_or_duplicates) {
+  MemoryStore shared_store;
+  dazzle_updater::internal::UiStrings strings = dazzle_updater::internal::UiStringsFor({"en"});
+
+  // Process 1 runs with a misconfigured clock 5 years in the future, succeeds and clicks Later.
+  {
+    RecordingBackend backend;
+    ScriptedPort port;
+    FakeClock future_clock(1900000000, 100);
+    UiRunner runner(backend, port, shared_store, strings, future_clock);
+    runner.SetAppName("Test App");
+    runner.SetAutomaticChecksEnabled(true);
+    runner.SetUpdateCheckInterval(3600);
+    EXPECT_TRUE(runner.CheckForUpdatesIfDue());
+    runner.WaitForIdle();
+    EXPECT_EQ(static_cast<int>(backend.LastState()), static_cast<int>(UiState::kAvailable));
+    backend.Send(UiEventKind::kSecondary);  // Later -> snooze +3600s in future frame
+  }
+
+  // Process 2 starts after NTP rolled wall clock back 5 years.
+  {
+    RecordingBackend backend;
+    ScriptedPort port;
+    FakeClock corrected_clock(1700000000, 10);
+    UiRunner runner(backend, port, shared_store, strings, corrected_clock);
+    runner.SetAppName("Test App");
+
+    // Must NOT stall for 5 years and must NOT fire a duplicate check immediately.
+    EXPECT_FALSE(runner.IsUpdateCheckDue());
+    const int64_t delay = runner.GetNextUpdateCheckDelaySeconds();
+    EXPECT_EQ(delay, 3600);
+    EXPECT_TRUE(runner.CheckForUpdatesIfDue());
+    runner.WaitForIdle();
+    EXPECT_EQ(port.checks.load(), 0);
+    EXPECT_EQ(shared_store.Read().last_check_time, 1700000000);
+    EXPECT_EQ(shared_store.Read().snooze_until, 1700003600);
+
+    // After one interval, check runs normally.
+    corrected_clock.Advance(3600);
+    EXPECT_TRUE(runner.IsUpdateCheckDue());
+    EXPECT_TRUE(runner.CheckForUpdatesIfDue());
+    runner.WaitForIdle();
+    EXPECT_EQ(port.checks.load(), 1);
+  }
+
+  // Process 3: persisted failure backoff with no last_check_time + 5-year rollback is bounded.
+  {
+    UiPreferences prefs = Answered();
+    prefs.consecutive_check_failures = 2;
+    prefs.next_retry_time = 1900000600;
+    shared_store.Write(prefs);
+
+    RecordingBackend backend;
+    ScriptedPort port;
+    FakeClock corrected_clock(1700000000, 10);
+    UiRunner runner(backend, port, shared_store, strings, corrected_clock);
+    runner.SetAppName("Test App");
+
+    EXPECT_FALSE(runner.IsUpdateCheckDue());
+    const int64_t delay = runner.GetNextUpdateCheckDelaySeconds();
+    EXPECT_TRUE(delay > 0 && delay <= 720);  // bounded to failure-2 upper bound (600 + 20%)
+    EXPECT_TRUE(runner.CheckForUpdatesIfDue());
+    runner.WaitForIdle();
+    EXPECT_EQ(port.checks.load(), 0);
+  }
+}
+
+DAZZLE_TEST(updater_ui_manual_check_adopts_scheduled_check_and_updates_schedule) {
+  Fixture fixture;
+  fixture.store.Write(Answered());
+  fixture.runner->SetUpdateCheckInterval(3600);
+  fixture.port.GateChecks();
+
+  // Scheduled check starts in background.
+  EXPECT_TRUE(fixture.runner->CheckForUpdatesIfDue());
+  EXPECT_TRUE(fixture.port.AwaitCheckStarted());
+  EXPECT_EQ(fixture.backend.Draws(), 0);
+
+  // Manual check adopts it and shows Checking.
+  EXPECT_TRUE(fixture.runner->CheckForUpdates());
+  EXPECT_EQ(static_cast<int>(fixture.backend.LastState()), static_cast<int>(UiState::kChecking));
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+
+  fixture.port.Release();
+  EXPECT_EQ(static_cast<int>(fixture.Settle().state), static_cast<int>(UiState::kAvailable));
+  EXPECT_EQ(fixture.port.checks.load(), 1);
+  EXPECT_EQ(fixture.runner->GetLastUpdateCheckTime(), fixture.clock.WallNowSeconds());
+  EXPECT_EQ(fixture.Preferences().consecutive_check_failures, 0);
+  EXPECT_EQ(fixture.Preferences().next_retry_time, 0);
+}
+
+DAZZLE_TEST(updater_ui_scheduled_api_when_backend_unavailable) {
+  Fixture fixture;
+  fixture.backend.available = false;
+  EXPECT_FALSE(fixture.runner->CheckForUpdatesIfDue());
+  EXPECT_FALSE(fixture.runner->IsUpdateCheckDue());
+  EXPECT_EQ(fixture.runner->GetNextUpdateCheckDelaySeconds(), -1);
+  EXPECT_EQ(fixture.port.checks.load(), 0);
 }

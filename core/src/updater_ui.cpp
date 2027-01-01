@@ -41,6 +41,26 @@ bool UpdaterUI::CheckForUpdates() { return Runner().CheckForUpdates(); }
 
 bool UpdaterUI::CheckForUpdatesInBackground() { return Runner().CheckForUpdatesInBackground(); }
 
+bool UpdaterUI::CheckForUpdatesIfDue() { return Runner().CheckForUpdatesIfDue(); }
+
+bool UpdaterUI::IsUpdateCheckDue() const { return Runner().IsUpdateCheckDue(); }
+
+int64_t UpdaterUI::GetNextUpdateCheckDelaySeconds() const {
+  return Runner().GetNextUpdateCheckDelaySeconds();
+}
+
+int64_t UpdaterUI::GetLastUpdateCheckTime() const { return Runner().GetLastUpdateCheckTime(); }
+
+void UpdaterUI::SetUpdateCheckInterval(int64_t seconds) {
+  Runner().SetUpdateCheckInterval(seconds);
+}
+
+int64_t UpdaterUI::GetUpdateCheckInterval() const { return Runner().GetUpdateCheckInterval(); }
+
+void UpdaterUI::SnoozeUpdateReminder(int64_t seconds) { Runner().SnoozeUpdateReminder(seconds); }
+
+int64_t UpdaterUI::GetSnoozeUntil() const { return Runner().GetSnoozeUntil(); }
+
 bool UpdaterUI::IsVisible() const { return Runner().IsVisible(); }
 
 void UpdaterUI::SetAppName(const std::string& name) { Runner().SetAppName(name); }
