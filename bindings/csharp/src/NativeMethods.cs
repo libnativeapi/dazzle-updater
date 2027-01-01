@@ -136,6 +136,24 @@ internal static partial class NativeMethods
     internal static partial bool dazzle_updater_install_update();
 
     [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_verify_last_install();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_status();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_from_version();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_target_version();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_error_code();
+
+    [LibraryImport(Library)]
+    internal static partial nint dazzle_updater_get_last_install_error_message();
+
+    [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool dazzle_updater_open_update_store();
 

@@ -41,6 +41,24 @@ struct AssetCachePaths {
   std::string metadata_path;
 };
 
+struct AppCachePaths {
+  std::string app_dir;
+  std::string app_lock_path;
+  std::string install_handoff_path;
+};
+
+struct InstallHandoffRecord {
+  std::string app_identity;
+  std::string install_target;
+  std::string from_version;
+  std::string target_version;
+  std::string format;
+  std::string status;  // "pending" or "handoff-failed"
+  std::string error_code;
+  std::string error_message;
+  int64_t updated_at_epoch_sec = 0;
+};
+
 struct PartialDownloadMetadata {
   std::string url;
   std::string signature;
@@ -95,9 +113,22 @@ int EffectiveMaxDownloadRetries();
 int EffectiveRetryBaseDelayMs();
 int64_t EffectivePartialMaxAgeSeconds();
 
+/// Computes deterministic per-app cache paths without touching the disk.
+AppCachePaths ComputeAppCachePaths(const std::string& base_directory,
+                                   const std::string& app_identity);
+
 /// Computes deterministic per-app and per-asset cache paths without touching the disk.
 AssetCachePaths ComputeAssetCachePaths(const std::string& base_directory,
                                        const AssetCacheDescriptor& descriptor);
+
+/// Persists, loads, and removes the per-application install handoff record (`install_handoff.json`).
+bool WriteInstallHandoffRecord(const std::string& path, const InstallHandoffRecord& record,
+                               std::string* error);
+bool ReadInstallHandoffRecord(const std::string& path, InstallHandoffRecord* out);
+void RemoveInstallHandoffRecord(const std::string& path);
+
+/// Clears Updater's in-memory install handoff state so tests can simulate a fresh process launch.
+void ResetLastInstallStateForTesting();
 
 /// Creates the per-app and per-asset directories needed for locking and staging.
 bool EnsureAssetCacheDirectories(const AssetCachePaths& paths, std::string* error);

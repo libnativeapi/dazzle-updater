@@ -7,10 +7,12 @@
 #include "store_target.h"
 #include "update_cache.h"
 #include "update_source.h"
+#include "version.h"
 
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -44,6 +46,84 @@ class ActionScope {
 };
 
 #ifndef DAZZLE_STORE_ONLY
+struct LastInstallState {
+  std::string status = "none";
+  std::string from_version;
+  std::string target_version;
+  std::string error_code;
+  std::string error_message;
+  bool recorded_in_this_process = false;
+  bool verified_in_this_process = false;
+};
+
+std::mutex& LastInstallMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+std::mutex& VerifyLastInstallMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+LastInstallState& SharedLastInstallState() {
+  static LastInstallState state;
+  return state;
+}
+
+std::optional<Version> ParseNumericBuildMetadata(const std::string& version) {
+  const size_t plus = version.find('+');
+  if (plus == std::string::npos) {
+    return std::nullopt;
+  }
+  const size_t end = version.find_last_not_of(" \t\n\r\f\v");
+  if (end == std::string::npos || end <= plus) {
+    return std::nullopt;
+  }
+  const std::string build = version.substr(plus + 1, end - plus);
+  Version parsed;
+  if (build.find_first_not_of("0123456789.") != std::string::npos ||
+      !Version::Parse(build, &parsed)) {
+    return std::nullopt;
+  }
+  return parsed;
+}
+
+bool IsTargetVersionInstalled(const std::string& running_version,
+                              const std::string& from_version,
+                              const std::string& target_version) {
+  if (running_version.empty() || target_version.empty()) {
+    return false;
+  }
+  Version running_parsed;
+  Version target_parsed;
+  if (!Version::Parse(running_version, &running_parsed) ||
+      !Version::Parse(target_version, &target_parsed)) {
+    return false;
+  }
+  const int cmp = running_parsed.CompareTo(target_parsed);
+  if (cmp > 0) {
+    return true;
+  }
+  if (cmp < 0) {
+    return false;
+  }
+  // Same marketing/pre-release version: if the target differed from the original only in
+  // build metadata (e.g. 1.0.0+25 -> 1.0.0+26), require the running build metadata to
+  // reach or match the target so the old build never falsely confirms installation.
+  Version from_parsed;
+  if (target_version.find('+') != std::string::npos && !from_version.empty() &&
+      Version::Parse(from_version, &from_parsed) && from_parsed.CompareTo(target_parsed) == 0) {
+    const auto target_build = ParseNumericBuildMetadata(target_version);
+    const auto running_build = ParseNumericBuildMetadata(running_version);
+    if (target_build.has_value()) {
+      return running_build.has_value() && running_build->CompareTo(*target_build) >= 0;
+    }
+    return running_version == target_version;
+  }
+  return true;
+}
+
 /// The last path component of a URL, reduced to characters that are safe in a file name,
 /// for use as the download's name in the cache directory.
 std::string FileNameFromUrl(const std::string& url) {
@@ -928,6 +1008,7 @@ bool Updater::InstallUpdate() {
   std::string current_signature;
   std::string format;
   std::string version;
+  std::string from_version;
   std::string installer_arguments;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -953,6 +1034,15 @@ bool Updater::InstallUpdate() {
     current_signature = update_signature_;
     format = update_format_;
     version = update_version_;
+    if (!current_version_.empty()) {
+      from_version = current_version_;
+    } else {
+      try {
+        from_version = AppVersionFromPlatform();
+      } catch (...) {
+        from_version.clear();
+      }
+    }
     installer_arguments = update_installer_arguments_;
     action_running_ = true;
   }
@@ -976,19 +1066,55 @@ bool Updater::InstallUpdate() {
     return false;
   }
 
+  const std::string cache_base = CurrentCacheBaseDirectory();
+  const AppCachePaths app_paths = ComputeAppCachePaths(cache_base, staged_record.app_identity);
+  auto record_handoff = [&](const std::string& status, const std::string& err_code,
+                            const std::string& err_msg) {
+    InstallHandoffRecord record;
+    record.app_identity = staged_record.app_identity;
+    record.install_target = staged_record.install_target;
+    record.from_version = from_version;
+    record.target_version = version;
+    record.format = format;
+    record.status = status;
+    record.error_code = err_code;
+    record.error_message = err_msg;
+    record.updated_at_epoch_sec = CurrentEpochSeconds();
+    std::string write_error;
+    WriteInstallHandoffRecord(app_paths.install_handoff_path, record, &write_error);
+
+    std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+    LastInstallState& state = SharedLastInstallState();
+    state.status = status;
+    state.from_version = from_version;
+    state.target_version = version;
+    state.error_code = err_code;
+    state.error_message = err_msg;
+    state.recorded_in_this_process = true;
+    state.verified_in_this_process = false;
+  };
+
   std::string verify_error;
   std::string verify_code;
   if (!VerifyStagedUpdateForInstall(staged_record, current_public_key, current_signature, format,
                                     version, &verify_error, &verify_code)) {
+    const std::string final_code = verify_code.empty() ? "signature" : verify_code;
+    const std::string final_msg =
+        verify_error.empty() ? "staged update verification failed" : verify_error;
+    record_handoff("handoff-failed", final_code, final_msg);
     std::lock_guard<std::mutex> lock(mutex_);
     update_downloaded_ = false;
     downloaded_path_.clear();
     staged_state_.reset();
     download_progress_ = 0.0;
-    error_message_ = verify_error.empty() ? "staged update verification failed" : verify_error;
-    error_code_ = verify_code.empty() ? "signature" : verify_code;
+    error_message_ = final_msg;
+    error_code_ = final_code;
     return false;
   }
+
+  // Persist "pending" before launching the installer so fast external installers cannot
+  // race ahead of the handoff record.
+  record_handoff("pending", "", "");
 
   std::string error;
   std::string error_code;
@@ -1002,15 +1128,143 @@ bool Updater::InstallUpdate() {
     error_code = "installer";
   }
 
-  std::lock_guard<std::mutex> lock(mutex_);
   if (!installed) {
-    error_message_ = error.empty() ? "the installer could not be started" : error;
-    error_code_ = error_code.empty() ? "installer" : error_code;
+    const std::string final_code = error_code.empty() ? "installer" : error_code;
+    const std::string final_msg =
+        error.empty() ? "the installer could not be started" : error;
+    record_handoff("handoff-failed", final_code, final_msg);
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_message_ = final_msg;
+    error_code_ = final_code;
     return false;
   }
   return true;
 #endif
 }
+
+std::string Updater::VerifyLastInstall() {
+#ifdef DAZZLE_STORE_ONLY
+  return "none";
+#else
+  std::lock_guard<std::mutex> verify_lock(VerifyLastInstallMutex());
+  {
+    std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+    const LastInstallState& state = SharedLastInstallState();
+    if (state.recorded_in_this_process || state.verified_in_this_process) {
+      return state.status;
+    }
+  }
+
+  const std::string running_version = GetCurrentVersion();
+  const std::string cache_base = CurrentCacheBaseDirectory();
+  const std::string app_identity = CurrentAppIdentity();
+  if (cache_base.empty()) {
+    std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+    LastInstallState& state = SharedLastInstallState();
+    state = LastInstallState{};
+    state.verified_in_this_process = true;
+    return state.status;
+  }
+
+  const AppCachePaths app_paths = ComputeAppCachePaths(cache_base, app_identity);
+  std::unique_ptr<FileLock> app_lock;
+  std::string lock_error;
+  // Serialize with any concurrent installer handoff for the same application.
+  const FileLockStatus lock_status =
+      TryAcquireFileLock(app_paths.app_lock_path, /*exclusive=*/true, &app_lock, &lock_error);
+  if (lock_status == FileLockStatus::kBusy) {
+    return "pending";
+  }
+
+  InstallHandoffRecord record;
+  if (!ReadInstallHandoffRecord(app_paths.install_handoff_path, &record) ||
+      (!record.app_identity.empty() && record.app_identity != app_identity)) {
+    std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+    LastInstallState& state = SharedLastInstallState();
+    state = LastInstallState{};
+    state.verified_in_this_process = true;
+    return state.status;
+  }
+
+  LastInstallState evaluated;
+  evaluated.from_version = record.from_version;
+  evaluated.target_version = record.target_version;
+  evaluated.verified_in_this_process = true;
+
+  if (record.status == "handoff-failed") {
+    evaluated.status = "handoff-failed";
+    evaluated.error_code = record.error_code;
+    evaluated.error_message = record.error_message;
+  } else if (record.status == "pending") {
+    if (IsTargetVersionInstalled(running_version, record.from_version, record.target_version)) {
+      evaluated.status = "confirmed";
+    } else {
+      evaluated.status = "unknown";
+    }
+  } else {
+    evaluated.status = "unknown";
+  }
+
+  // Consume the persisted handoff record so subsequent launches do not report it again.
+  RemoveInstallHandoffRecord(app_paths.install_handoff_path);
+
+  std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+  SharedLastInstallState() = evaluated;
+  return evaluated.status;
+#endif
+}
+
+std::string Updater::GetLastInstallStatus() const {
+#ifdef DAZZLE_STORE_ONLY
+  return "none";
+#else
+  std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+  return SharedLastInstallState().status;
+#endif
+}
+
+std::string Updater::GetLastInstallFromVersion() const {
+#ifdef DAZZLE_STORE_ONLY
+  return "";
+#else
+  std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+  return SharedLastInstallState().from_version;
+#endif
+}
+
+std::string Updater::GetLastInstallTargetVersion() const {
+#ifdef DAZZLE_STORE_ONLY
+  return "";
+#else
+  std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+  return SharedLastInstallState().target_version;
+#endif
+}
+
+std::string Updater::GetLastInstallErrorCode() const {
+#ifdef DAZZLE_STORE_ONLY
+  return "";
+#else
+  std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+  return SharedLastInstallState().error_code;
+#endif
+}
+
+std::string Updater::GetLastInstallErrorMessage() const {
+#ifdef DAZZLE_STORE_ONLY
+  return "";
+#else
+  std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+  return SharedLastInstallState().error_message;
+#endif
+}
+
+#ifndef DAZZLE_STORE_ONLY
+void ResetLastInstallStateForTesting() {
+  std::lock_guard<std::mutex> state_lock(LastInstallMutex());
+  SharedLastInstallState() = LastInstallState{};
+}
+#endif
 
 bool Updater::OpenUpdateStore() {
   std::string distribution;

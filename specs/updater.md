@@ -226,12 +226,37 @@ bool IsUpdateDownloaded() const;
 // 返回 false 表示没有启动安装，应用照常运行，原因见 GetErrorMessage()。
 bool InstallUpdate();
 
+// 在新进程启动时核实上一次安装移交的结果，并消费对应的持久化记录：
+// 返回 "none" | "pending" | "confirmed" | "handoff-failed" | "unknown"。
+std::string VerifyLastInstall();
+std::string GetLastInstallStatus() const;
+std::string GetLastInstallFromVersion() const;
+std::string GetLastInstallTargetVersion() const;
+std::string GetLastInstallErrorCode() const;
+std::string GetLastInstallErrorMessage() const;
+
 // 打开商店更新对应的应用商店或 TestFlight 页面。要求 IsUpdateAvailable() 为 true 且
 // GetUpdateAction() 为 "open-store"。优先使用宿主配置的 StoreAppId/StoreUrl，再回退到索引中
 // 可信的目标；先尝试原生商店 URI，打不开时回退到同一应用的官方 HTTPS 页面。禁止任意 URI、
 // 下载或调用安装器；打开后不标记为已安装。
 bool OpenUpdateStore();
 ```
+
+**安装移交记录与下一次启动核实：**
+- `InstallUpdate()` 保持原有阻塞返回语义（`true` 仅表示安装包复验通过并已成功移交给平台安装器，`false` 表示复验失败或安装器未能启动），并在释放应用锁前按应用隔离持久化 `<DownloadDirectory()>/apps/<app-scope>/install_handoff.json`，保存原版本（`fromVersion`）、预期目标版本（`targetVersion`）、移交状态、错误码与错误说明。
+- 移交前先写入 `pending`（避免外部安装器抢先完成），若安装前复验或启动平台安装器失败则覆写为 `handoff-failed` 并附带对应的错误码与错误说明；同一进程内后续调用 `VerifyLastInstall()` 直接返回当前进程记录的状态（仍保持 `pending` 在磁盘上），不会提前消费记录。
+- 宿主在下次启动时调用 `VerifyLastInstall()`，比对当前实际运行版本（`GetCurrentVersion()`）与记录的目标版本，并将已核实的结果从磁盘移除，确保第三次启动返回 `none`、不重复通知；同一启动周期内重复调用返回已缓存的结果：
+
+| 状态 | 含义 |
+|---|---|
+| `none` | 当前应用没有待核实的安装移交记录（或上次结果已在前一次启动消费）。 |
+| `pending` | 待确认：当前进程刚完成 `InstallUpdate()` 移交（或同应用另一实例正持有更新锁执行安装），等待退出替换与下次启动核实。 |
+| `handoff-failed` | 移交失败：上次 `InstallUpdate()` 在安装前复验或启动平台安装器阶段失败；`GetLastInstallErrorCode()` 与 `GetLastInstallErrorMessage()` 返回失败原因。 |
+| `confirmed` | 已确认：新启动的进程实际运行版本达到或高于预期目标版本（若目标与原版本仅构建号不同，例如 `1.0.0+25` → `1.0.0+26`，要求新启动的构建号也达到或匹配目标）。 |
+| `unknown` | 结果未知：上次记录了 `pending` 移交，但新启动的进程仍运行旧版本或版本号不可解析。 |
+
+- **外部安装器没有退出码时的语义**：Windows 的 `exe`/`msi` 经 `ShellExecuteExW` 脱离启动、macOS/Linux 的脱离式辅助脚本在宿主退出后异步替换，均无法向已退出的宿主进程回传退出码。因此 `InstallUpdate()` 返回 `true` 只代表移交成功（`pending`），绝不推断安装成功；若用户取消外部安装器、安装器中途退出未替换文件、或旧版被重新拉起，下一次启动 `VerifyLastInstall()` 检测到运行版本未达目标，统一报告 `unknown` 而非误报 `confirmed`。
+- 在 `-DDAZZLE_STORE_ONLY=ON` 商店构建中，上述六个入口保留 ABI 桩并始终返回 `"none"` / `""`，不编入任何缓存或安装器代码。
 
 dazzle updater 不替应用退出：各 UI 框架有自己的退出流程（保存文档、关闭窗口），由应用在
 `InstallUpdate()` 返回 true 后自行调用。
@@ -290,7 +315,7 @@ std::string GetErrorCode() const;
 - 顺序约束：`DownloadUpdate()` 要求 `IsUpdateAvailable()`，`InstallUpdate()` 要求
   `IsUpdateDownloaded()`，否则返回 false。
 - 查询进行中修改 source 或其配置，不影响本次查询。
-- 状态只在内存里，不持久化；进程重启后需要重新检查。
+- 查询与下载状态只在内存里，进程重启后需要重新检查；安装移交记录按应用持久化在缓存目录的 `install_handoff.json` 中，并在下一次启动调用 `VerifyLastInstall()` 后消费清除。
 
 典型用法：
 

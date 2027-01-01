@@ -75,6 +75,7 @@ FakeUpdateSource& FakeSource() {
 void ResetUpdater() {
   SetExternalUrlOpenerForTesting(nullptr);
   dazzle_updater::SetUpdateCacheOverridesForTesting({});
+  dazzle_updater::ResetLastInstallStateForTesting();
   Updater& updater = Updater::GetInstance();
   updater.SetSource("");
   updater.SetCurrentVersion("1.0.0");
@@ -1092,4 +1093,340 @@ DAZZLE_TEST(automatic_store_request_rejects_pinned_channel_or_distribution_confl
   EXPECT_EQ(BuildReleaseIndexRequestUrl("https://example.com/?a=1&channel=beta#notes",
                                        "beta", "appstore", true),
             std::string("https://example.com/?a=1&channel=beta&distribution=appstore#notes"));
+}
+
+DAZZLE_TEST(install_handoff_verification_covers_all_states_and_consumes_once) {
+  if (!dazzle_updater::SystemSupportsDownload() || !dazzle_updater::SystemSupportsInstall()) {
+    return;
+  }
+  ResetUpdater();
+  ScopedTempDir temp("install-handoff-states");
+  const std::string target_a = (temp.path() / "AppA.target").u8string();
+  EXPECT_TRUE(WriteBytes(target_a, "app-a"));
+
+  bool installer_should_succeed = true;
+  std::string installer_err_code = "permission";
+  std::string installer_err_msg = "UAC prompt cancelled";
+  std::string last_part_path;
+
+  dazzle_updater::UpdateCacheOverrides overrides;
+  overrides.base_directory = [&temp]() { return temp.str(); };
+  overrides.app_identity = [&target_a]() { return "exe:" + target_a; };
+  overrides.install_target = [&target_a]() { return target_a; };
+  overrides.download = [&last_part_path](const std::string&, const std::string& dest,
+                                         const dazzle_updater::HttpProgress& progress,
+                                         const dazzle_updater::HttpRequestOptions&) {
+    dazzle_updater::HttpResult r;
+    if (!WriteBytes(dest, "r")) {
+      r.ok = false;
+      r.error = "write failed";
+      r.error_code = "permission";
+      return r;
+    }
+    if (progress) {
+      progress(1, 1);
+    }
+    last_part_path = dest;
+    r.ok = true;
+    r.status_code = 200;
+    r.bytes_transferred = 1;
+    r.file_size = 1;
+    return r;
+  };
+  overrides.install = [&](const std::string&, const std::string&, const std::string&,
+                          std::string* err, std::string* code) {
+    if (!installer_should_succeed) {
+      if (err != nullptr) *err = installer_err_msg;
+      if (code != nullptr) *code = installer_err_code;
+      return false;
+    }
+    return true;
+  };
+  dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+  const auto app_paths = dazzle_updater::ComputeAppCachePaths(temp.str(), "exe:" + target_a);
+  Updater& updater = Updater::GetInstance();
+  updater.SetSource("test-fake");
+  updater.SetPublicKey(kPublicKey2);
+
+  FakeUpdateSource& fake = FakeSource();
+  fake.ok = true;
+  fake.found = true;
+  fake.release = Release{};
+  fake.release.version = "2.0.0";
+  fake.release.download_url = "https://cdn.example.com/update.zip";
+  fake.release.signature = kSignature2;
+  fake.release.format = "zip";
+  fake.release.size = 1;
+
+  auto stage_and_install = [&](const std::string& from_ver, const std::string& target_ver) {
+    dazzle_updater::ResetLastInstallStateForTesting();
+    updater.SetCurrentVersion(from_ver);
+    fake.release.version = target_ver;
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_TRUE(updater.DownloadUpdate());
+    return updater.InstallUpdate();
+  };
+
+  // 1. Fresh launch with no prior handoff returns "none".
+  updater.SetCurrentVersion("1.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+  EXPECT_EQ(updater.GetLastInstallStatus(), std::string("none"));
+  EXPECT_EQ(updater.GetLastInstallFromVersion(), std::string(""));
+  EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string(""));
+  EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string(""));
+  EXPECT_EQ(updater.GetLastInstallErrorMessage(), std::string(""));
+
+  // 2. Successful InstallUpdate() keeps blocking return=true, writes "pending", and
+  //    same-process VerifyLastInstall() returns "pending" without deleting the record.
+  installer_should_succeed = true;
+  EXPECT_TRUE(stage_and_install("1.0.0", "2.0.0"));
+  EXPECT_EQ(updater.GetLastInstallStatus(), std::string("pending"));
+  EXPECT_EQ(updater.GetLastInstallFromVersion(), std::string("1.0.0"));
+  EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string("2.0.0"));
+  EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string(""));
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("pending"));
+  EXPECT_TRUE(std::filesystem::is_regular_file(
+      std::filesystem::u8path(app_paths.install_handoff_path)));
+
+  // 3. Next launch at target version "2.0.0" -> "confirmed", repeated in-process call
+  //    returns cached "confirmed", and launch #3 returns "none" (consumed once).
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("2.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+  EXPECT_EQ(updater.GetLastInstallStatus(), std::string("confirmed"));
+  EXPECT_EQ(updater.GetLastInstallFromVersion(), std::string("1.0.0"));
+  EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string("2.0.0"));
+  EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string(""));
+  EXPECT_EQ(updater.GetLastInstallErrorMessage(), std::string(""));
+  EXPECT_FALSE(std::filesystem::exists(std::filesystem::u8path(app_paths.install_handoff_path)));
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+
+  dazzle_updater::ResetLastInstallStateForTesting();
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+  EXPECT_EQ(updater.GetLastInstallFromVersion(), std::string(""));
+  EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string(""));
+
+  // 4. Next launch at a higher version ("2.1.0") also confirms the install.
+  EXPECT_TRUE(stage_and_install("1.0.0", "2.0.0"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("2.1.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+
+  // 5. Old-version relaunch ("1.0.0"), intermediate version ("1.5.0"), and unparseable
+  //    version ("not-a-version") MUST report "unknown" (never "confirmed") and consume once.
+  for (const std::string& relaunch_ver :
+       std::vector<std::string>{"1.0.0", "1.5.0", "not-a-version"}) {
+    EXPECT_TRUE(stage_and_install("1.0.0", "2.0.0"));
+    dazzle_updater::ResetLastInstallStateForTesting();
+    updater.SetCurrentVersion(relaunch_ver);
+    EXPECT_EQ(updater.VerifyLastInstall(), std::string("unknown"));
+    EXPECT_EQ(updater.GetLastInstallStatus(), std::string("unknown"));
+    EXPECT_EQ(updater.GetLastInstallFromVersion(), std::string("1.0.0"));
+    EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string("2.0.0"));
+    EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string(""));
+    EXPECT_FALSE(
+        std::filesystem::exists(std::filesystem::u8path(app_paths.install_handoff_path)));
+
+    dazzle_updater::ResetLastInstallStateForTesting();
+    EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+  }
+
+  // 6. Platform installer failure returns false, records "handoff-failed" with error code
+  //    and message, verifies once on next launch, then returns "none" on launch #3.
+  installer_should_succeed = false;
+  installer_err_code = "permission";
+  installer_err_msg = "UAC prompt cancelled";
+  EXPECT_FALSE(stage_and_install("1.0.0", "2.0.0"));
+  EXPECT_EQ(updater.GetErrorCode(), std::string("permission"));
+  EXPECT_EQ(updater.GetLastInstallStatus(), std::string("handoff-failed"));
+  EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string("permission"));
+  EXPECT_EQ(updater.GetLastInstallErrorMessage(), std::string("UAC prompt cancelled"));
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("handoff-failed"));
+  EXPECT_TRUE(std::filesystem::is_regular_file(
+      std::filesystem::u8path(app_paths.install_handoff_path)));
+
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("handoff-failed"));
+  EXPECT_EQ(updater.GetLastInstallFromVersion(), std::string("1.0.0"));
+  EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string("2.0.0"));
+  EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string("permission"));
+  EXPECT_EQ(updater.GetLastInstallErrorMessage(), std::string("UAC prompt cancelled"));
+
+  dazzle_updater::ResetLastInstallStateForTesting();
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+
+  // 7. Pre-install verification failure (missing package) also persists "handoff-failed".
+  installer_should_succeed = true;
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0");
+  fake.release.version = "2.0.0";
+  EXPECT_TRUE(updater.CheckForUpdates());
+  EXPECT_TRUE(updater.DownloadUpdate());
+  {
+    const std::string suffix = ".part";
+    const std::string pkg = last_part_path.substr(0, last_part_path.size() - suffix.size());
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::u8path(pkg), ec);
+  }
+  EXPECT_FALSE(updater.InstallUpdate());
+  EXPECT_EQ(updater.GetErrorCode(), std::string("package-missing"));
+
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("handoff-failed"));
+  EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string("package-missing"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+
+  ResetUpdater();
+}
+
+DAZZLE_TEST(install_handoff_verification_handles_build_numbers_and_per_app_isolation) {
+  if (!dazzle_updater::SystemSupportsDownload() || !dazzle_updater::SystemSupportsInstall()) {
+    return;
+  }
+  ResetUpdater();
+  ScopedTempDir temp("install-handoff-builds-and-isolation");
+  const std::string target_a = (temp.path() / "AppA.target").u8string();
+  const std::string target_b = (temp.path() / "AppB.target").u8string();
+  EXPECT_TRUE(WriteBytes(target_a, "app-a"));
+  EXPECT_TRUE(WriteBytes(target_b, "app-b"));
+
+  std::string active_target = target_a;
+  bool installer_should_succeed = true;
+
+  dazzle_updater::UpdateCacheOverrides overrides;
+  overrides.base_directory = [&temp]() { return temp.str(); };
+  overrides.app_identity = [&active_target]() { return "exe:" + active_target; };
+  overrides.install_target = [&active_target]() { return active_target; };
+  overrides.download = [](const std::string&, const std::string& dest,
+                          const dazzle_updater::HttpProgress& progress,
+                          const dazzle_updater::HttpRequestOptions&) {
+    dazzle_updater::HttpResult r;
+    WriteBytes(dest, "r");
+    if (progress) progress(1, 1);
+    r.ok = true;
+    r.status_code = 200;
+    r.bytes_transferred = 1;
+    r.file_size = 1;
+    return r;
+  };
+  overrides.install = [&installer_should_succeed](const std::string&, const std::string&,
+                                                  const std::string&, std::string* err,
+                                                  std::string* code) {
+    if (!installer_should_succeed) {
+      if (err != nullptr) *err = "installer failed";
+      if (code != nullptr) *code = "installer";
+      return false;
+    }
+    return true;
+  };
+  dazzle_updater::SetUpdateCacheOverridesForTesting(overrides);
+
+  Updater& updater = Updater::GetInstance();
+  updater.SetSource("test-fake");
+  updater.SetPublicKey(kPublicKey2);
+
+  FakeUpdateSource& fake = FakeSource();
+  fake.ok = true;
+  fake.found = true;
+  fake.release = Release{};
+  fake.release.download_url = "https://cdn.example.com/update.zip";
+  fake.release.signature = kSignature2;
+  fake.release.format = "zip";
+  fake.release.size = 1;
+
+  auto handoff = [&](const std::string& target_path, const std::string& from_ver,
+                     const std::string& target_ver) {
+    active_target = target_path;
+    dazzle_updater::ResetLastInstallStateForTesting();
+    updater.SetCurrentVersion(from_ver);
+    fake.release.version = target_ver;
+    EXPECT_TRUE(updater.CheckForUpdates());
+    EXPECT_TRUE(updater.DownloadUpdate());
+    return updater.InstallUpdate();
+  };
+
+  // 1. Build-only target (1.0.0+25 -> 1.0.0+26): old build or missing build MUST be "unknown",
+  //    exact target build and newer build MUST be "confirmed".
+  installer_should_succeed = true;
+  EXPECT_TRUE(handoff(target_a, "1.0.0+25", "1.0.0+26"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0+25");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("unknown"));
+
+  EXPECT_TRUE(handoff(target_a, "1.0.0+25", "1.0.0+26"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("unknown"));
+
+  EXPECT_TRUE(handoff(target_a, "1.0.0+25", "1.0.0+26"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0+26");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+
+  EXPECT_TRUE(handoff(target_a, "1.0.0+25", "1.0.0+26"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0+27");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+
+  // Non-numeric build-only target (1.0.0+aaa -> 1.0.0+bbb): requires exact match.
+  EXPECT_TRUE(handoff(target_a, "1.0.0+aaa", "1.0.0+bbb"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0+aaa");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("unknown"));
+
+  EXPECT_TRUE(handoff(target_a, "1.0.0+aaa", "1.0.0+bbb"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0+bbb");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+
+  // Cross-version upgrade with build metadata on target (1.0.0 -> 2.0.0+10): marketing
+  // version 2.0.0 confirms installation.
+  EXPECT_TRUE(handoff(target_a, "1.0.0", "2.0.0+10"));
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("2.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+
+  // 2. Per-app isolation: App A and App B maintain independent handoff records.
+  installer_should_succeed = true;
+  EXPECT_TRUE(handoff(target_a, "1.0.0", "2.0.0"));
+
+  // App B sees "none" and does not disturb App A's pending record.
+  active_target = target_b;
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("2.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+
+  // App B records a handoff failure for 1.0.0 -> 3.0.0.
+  installer_should_succeed = false;
+  EXPECT_FALSE(handoff(target_b, "1.0.0", "3.0.0"));
+
+  // App A still verifies its own 1.0.0 -> 2.0.0 record as "confirmed".
+  active_target = target_a;
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("2.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("confirmed"));
+  EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string("2.0.0"));
+
+  // App B still verifies its own 1.0.0 -> 3.0.0 record as "handoff-failed".
+  active_target = target_b;
+  dazzle_updater::ResetLastInstallStateForTesting();
+  updater.SetCurrentVersion("1.0.0");
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("handoff-failed"));
+  EXPECT_EQ(updater.GetLastInstallTargetVersion(), std::string("3.0.0"));
+  EXPECT_EQ(updater.GetLastInstallErrorCode(), std::string("installer"));
+
+  // Subsequent launches of both apps return "none".
+  active_target = target_a;
+  dazzle_updater::ResetLastInstallStateForTesting();
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+
+  active_target = target_b;
+  dazzle_updater::ResetLastInstallStateForTesting();
+  EXPECT_EQ(updater.VerifyLastInstall(), std::string("none"));
+
+  ResetUpdater();
 }

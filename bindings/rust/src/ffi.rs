@@ -48,6 +48,12 @@ extern "C" {
     pub fn dazzle_updater_cancel_download();
     pub fn dazzle_updater_is_update_downloaded() -> bool;
     pub fn dazzle_updater_install_update() -> bool;
+    pub fn dazzle_updater_verify_last_install() -> *mut c_char;
+    pub fn dazzle_updater_get_last_install_status() -> *mut c_char;
+    pub fn dazzle_updater_get_last_install_from_version() -> *mut c_char;
+    pub fn dazzle_updater_get_last_install_target_version() -> *mut c_char;
+    pub fn dazzle_updater_get_last_install_error_code() -> *mut c_char;
+    pub fn dazzle_updater_get_last_install_error_message() -> *mut c_char;
     pub fn dazzle_updater_open_update_store() -> bool;
     pub fn dazzle_updater_get_error_message() -> *mut c_char;
     pub fn dazzle_updater_get_error_code() -> *mut c_char;
