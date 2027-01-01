@@ -75,6 +75,20 @@ endif()
 
 add_test(NAME dazzle_updater_tests COMMAND dazzle_updater_tests)
 
+if(TARGET dazzle_updater_cli)
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_EXECUTABLE)
+    set(DAZZLE_CLI_TEST_PYTHON "${Python3_EXECUTABLE}")
+  else()
+    set(DAZZLE_CLI_TEST_PYTHON "python3")
+  endif()
+  add_test(NAME dazzle_updater_cli_tests
+    COMMAND "${DAZZLE_CLI_TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/cli_test.py"
+            "$<TARGET_FILE:dazzle_updater_cli>"
+            "$<$<TARGET_EXISTS:updater_example>:$<TARGET_FILE:updater_example>>")
+  set_tests_properties(dazzle_updater_cli_tests PROPERTIES TIMEOUT 120)
+endif()
+
 # A stand-in for the `dazzle_updater sign` command specs/updater.md plans: it signs a package the
 # way a release would, with the same Monocypher build the library verifies with. Both
 # end-to-end install tests need it.

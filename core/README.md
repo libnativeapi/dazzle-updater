@@ -38,6 +38,7 @@ Options:
 | --- | --- | --- |
 | `DAZZLE_STORE_ONLY` | `OFF` | macOS only. Keep index checks and App Store / TestFlight prompts, exclude package downloads and installation. See [store builds](#macos-store-builds). |
 | `DAZZLE_BUILD_SHARED` | `OFF` | Build a shared library instead of a static one |
+| `DAZZLE_BUILD_CLI` | `ON` | Build the `dazzle-updater` release signing, index generation, and preflight CLI (`core/tools/cli/`, automatically disabled when `DAZZLE_STORE_ONLY=ON`). See [core/tools/cli/README.md](tools/cli/README.md) |
 | `DAZZLE_WITH_UPDATER_UI` | `ON` | Build `UpdaterUI`'s platform windows and preference stores. `OFF` excludes `platform/<os>/updater_ui_*`, the Markdown renderer (`md4c`), and system UI frameworks (`AppKit`, WinUI 3/`windowsapp`/`user32`/`gdi32`, `GTK 4`). The cross-platform state machine, wording table, C ABI, and fallback seams stay compiled with identical symbols: `UpdaterUI::CheckForUpdates*()` returns `false` and preferences remain in memory only ([spec](../specs/updater-ui.md)) |
 
 ## macOS store builds

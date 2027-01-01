@@ -152,5 +152,7 @@ release/asset 被跳过，不导致整个查询失败。
 - 公钥由应用通过 `Updater::SetPublicKey()` 内置，不出现在 release index 里。
 - release index 本身不签名：篡改 release index 最多指向另一个同样需要有效签名的安装包，且版本必须高于当前版本，
   不能回退。release index 的签名留待以后（届时通过新增可选字段加入）。
-- 签名工具：dazzle updater 以后提供 `dazzle_updater sign` 命令；在此之前，任何能输出 Ed25519 原始签名的工具都可用
+- 签名与发布工具：dazzle updater 提供跨平台 CLI `dazzle-updater`（`core/tools/cli/`，见 [CLI 文档](../core/tools/cli/README.md)），
+  支持密钥生成（`keygen`）、公钥导出（`pubkey`）、签包与验签（`sign` / `verify`）、并行构建产物合并（`index init/add/merge`）
+  与复用真实客户端选择器的发布预检（`index validate` / `preflight`）。任何能输出 Ed25519 原始签名的工具也同样兼容
   （Sparkle 的 `generate_keys` / `sign_update` 产出的密钥与签名同样有效）。
