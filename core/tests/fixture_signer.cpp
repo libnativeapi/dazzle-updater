@@ -16,6 +16,11 @@
 #include <iterator>
 #include <string>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+#endif
+
 extern "C" {
 #include "../third_party/monocypher/monocypher-ed25519.h"
 }
@@ -32,12 +37,16 @@ bool ReadFile(const std::string& path, std::string* data) {
 }
 
 bool RandomSeed(uint8_t seed[32]) {
+#ifdef _WIN32
+  return BCryptGenRandom(nullptr, seed, 32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
+#else
   std::ifstream random("/dev/urandom", std::ios::binary);
   if (!random) {
     return false;
   }
   random.read(reinterpret_cast<char*>(seed), 32);
   return random.good();
+#endif
 }
 
 }  // namespace
@@ -46,7 +55,7 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "gen-key") {
     uint8_t seed[32];
     if (!RandomSeed(seed)) {
-      std::fprintf(stderr, "fixture_signer: cannot read /dev/urandom\n");
+      std::fprintf(stderr, "fixture_signer: cannot read random seed\n");
       return 1;
     }
     uint8_t secret_key[64];

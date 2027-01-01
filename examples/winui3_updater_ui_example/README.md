@@ -117,3 +117,70 @@ pixels of bottom padding, including when the description wraps onto multiple lin
   backend does not set the spec's 462 × 150 minimum.
 - **`core/tools/updater_ui_preview` has no Windows driver.** Use **UI Preview** for interactive
   inspection or a signed feed for a real update.
+
+## Windows EXE and MSI End-to-End Install Tests
+
+Core includes a repeatable, isolated Windows end-to-end install test suite under
+[`core/tests/windows_install_e2e/`](../../core/tests/windows_install_e2e/README.md) that
+verifies real `1.0.0 -> 2.0.0` upgrades, relaunches, next-launch version checks, and
+failure/recovery paths for **both** `.exe` and `.msi` installers against a local Ed25519
+signed HTTP release index.
+
+### Prerequisites
+
+- CMake and Visual Studio (MSVC)
+- Python 3
+- WiX Toolset v4/v5 (`wix.exe`, e.g. `dotnet tool install --global wix`) for building the
+  per-user MSI fixtures
+
+### Build and run
+
+```powershell
+cmake -S core -B core/build -DDAZZLE_WITH_UPDATER_UI=OFF -DBUILD_TESTING=ON
+cmake --build core/build --config Release --target fixture_signer windows_e2e_app_v1 windows_e2e_app_v2 windows_e2e_exe_installer
+ctest --test-dir core/build -C Release -R dazzle_updater_windows_install_e2e --output-on-failure
+```
+
+Normal unit tests (`dazzle_updater_tests`) never launch external installers and can be run
+independently:
+
+```powershell
+ctest --test-dir core/build -C Release -LE e2e --output-on-failure
+```
+
+### What the automated test verifies
+
+- **Isolation & cleanup**: runs in a unique temp directory with redirected `LOCALAPPDATA`
+  cache, unique per-run MSI `UpgradeCode` and HKCU key, and automatically resets ACLs and
+  uninstalls test MSIs (`msiexec /x`) in `finally`.
+- **EXE suite**: wrong Ed25519 key rejected (`signature`), tampered EXE rejected
+  (`signature`), user cancel (`1223`), ACL write-denied permission error (`5`), installer
+  failure (`1603`), and retry upgrading `1.0.0 -> 2.0.0` with relaunch and next-launch
+  `VERSIONINFO` (`ProductVersion == 2.0.0`) + `up to date` verification.
+- **MSI suite**: baseline `1.0.0` per-user MSI install, wrong Ed25519 key (`signature`),
+  simulated cancel (`SIMULATE_CANCEL=1`), simulated failure (`FAIL_INSTALL=1` / `1603`),
+  ACL write-denied rollback, and retry performing a real `msiexec /i` `MajorUpgrade` to
+  `2.0.0` with post-`InstallFinalize` relaunch and next-launch verification.
+- **Diagnostics**: on failure, the harness dumps the HTTP server log, app outputs, EXE
+  installer logs/status JSONs, and MSI verbose log tails to stderr.
+
+### Manual UAC and OS-interactive checks
+
+UAC elevation dialogs and interactive installer wizards cannot be automated in headless
+Session 0 SSH/CI runs. To verify them on a desktop Windows session (signed in as a standard
+non-elevated user):
+
+1. Serve a signed `requireAdministrator` EXE or per-machine MSI via
+   `tools/test_server/server.py` and launch `WinUI3UpdaterExample.exe` with
+   `DAZZLE_DEMO_FEED`, `DAZZLE_DEMO_PUBLIC_KEY`, and `DAZZLE_DEMO_VERSION=1.0.0`.
+2. **UAC denied**: click **Install Update** -> **Install and Relaunch**, then choose **No**
+   on the Windows UAC prompt.
+   - *Expected*: `ShellExecuteExW` fails with `ERROR_CANCELLED` (`1223`), core reports error
+     code `permission`, the host app stays open at `1.0.0`, and the Error window offers retry.
+3. **UAC retry**: retry the install and choose **Yes** on the UAC prompt.
+   - *Expected*: the elevated installer starts, replaces the application with `2.0.0`, and
+     relaunching the app reports `2.0.0` (`up to date`).
+4. **Interactive wizard cancel**: repeat with a non-silent installer and click **Cancel**
+   inside the installer wizard.
+   - *Expected*: the installer exits without modifying the installed files; relaunching the
+     app still reports `1.0.0` and re-checking offers `2.0.0` again.
