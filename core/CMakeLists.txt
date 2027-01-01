@@ -12,8 +12,17 @@ endif()
 
 include(CTest)
 
+# Production release signing, index generation, and preflight CLI tool.
+# Disabled automatically in macOS store-only builds (which exclude package signing/install).
+option(DAZZLE_BUILD_CLI "Build the dazzle-updater release CLI tool" ON)
+
 # Add library subdirectory
 add_subdirectory(src)
+
+# Add release CLI subdirectory
+if(DAZZLE_BUILD_CLI AND NOT DAZZLE_STORE_ONLY)
+    add_subdirectory(tools/cli)
+endif()
 
 # Add example programs subdirectory
 add_subdirectory(examples/updater_example)
