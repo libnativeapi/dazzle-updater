@@ -2,7 +2,11 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <cwctype>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,6 +28,12 @@ namespace {
 const wchar_t* const kAutomaticChecksValue = L"AutomaticChecks";
 const wchar_t* const kAutomaticDownloadsValue = L"AutomaticDownloads";
 const wchar_t* const kSkippedVersionValue = L"SkippedVersion";
+const wchar_t* const kCheckIntervalValue = L"CheckInterval";
+const wchar_t* const kLastCheckTimeValue = L"LastCheckTime";
+const wchar_t* const kConsecutiveCheckFailuresValue = L"ConsecutiveCheckFailures";
+const wchar_t* const kNextRetryTimeValue = L"NextRetryTime";
+const wchar_t* const kSnoozeUntilValue = L"SnoozeUntil";
+const wchar_t* const kSnoozedVersionValue = L"SnoozedVersion";
 constexpr size_t kMaxSegmentLength = 200;
 
 std::wstring Widen(const std::string& value) {
@@ -157,6 +167,28 @@ bool ReadRegistryDword(HKEY key, const wchar_t* name, DWORD* out) {
   return true;
 }
 
+bool ReadRegistryInt64(HKEY key, const wchar_t* name, int64_t* out) {
+  DWORD type = 0;
+  uint64_t qword = 0;
+  DWORD size = sizeof(qword);
+  if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<LPBYTE>(&qword), &size) !=
+      ERROR_SUCCESS) {
+    return false;
+  }
+  if (type == REG_QWORD && size == sizeof(qword)) {
+    const int64_t signed_value = static_cast<int64_t>(qword);
+    *out = signed_value > 0 ? signed_value : 0;
+    return true;
+  }
+  if (type == REG_DWORD && size == sizeof(DWORD)) {
+    DWORD dword = 0;
+    memcpy(&dword, &qword, sizeof(dword));
+    *out = static_cast<int64_t>(dword);
+    return true;
+  }
+  return false;
+}
+
 bool ReadRegistryString(HKEY key, const wchar_t* name, std::string* out) {
   DWORD type = 0;
   DWORD bytes = 0;
@@ -183,9 +215,21 @@ bool ReadRegistryString(HKEY key, const wchar_t* name, std::string* out) {
   return true;
 }
 
-void WriteRegistryDword(HKEY key, const wchar_t* name, bool value) {
-  const DWORD data = value ? 1u : 0u;
+void WriteRegistryDword(HKEY key, const wchar_t* name, DWORD data) {
   RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&data), sizeof(data));
+}
+
+void WriteRegistryBool(HKEY key, const wchar_t* name, bool value) {
+  WriteRegistryDword(key, name, value ? 1u : 0u);
+}
+
+void WriteRegistryOptionalInt64(HKEY key, const wchar_t* name, int64_t value) {
+  if (value > 0) {
+    const uint64_t data = static_cast<uint64_t>(value);
+    RegSetValueExW(key, name, 0, REG_QWORD, reinterpret_cast<const BYTE*>(&data), sizeof(data));
+  } else {
+    RegDeleteValueW(key, name);
+  }
 }
 
 void WriteRegistryString(HKEY key, const wchar_t* name, const std::string& value) {
@@ -217,6 +261,25 @@ class RegistryPreferencesStore final : public UiPreferencesStore {
       preferences.automatic_downloads = value != 0;
     }
     ReadRegistryString(key, kSkippedVersionValue, &preferences.skipped_version);
+    int64_t int64_value = 0;
+    if (ReadRegistryInt64(key, kCheckIntervalValue, &int64_value)) {
+      preferences.check_interval_seconds = int64_value;
+    }
+    if (ReadRegistryInt64(key, kLastCheckTimeValue, &int64_value)) {
+      preferences.last_check_time = int64_value;
+    }
+    if (ReadRegistryDword(key, kConsecutiveCheckFailuresValue, &value)) {
+      const uint64_t max_i32 = static_cast<uint64_t>((std::numeric_limits<int32_t>::max)());
+      preferences.consecutive_check_failures =
+          static_cast<int32_t>(value > max_i32 ? max_i32 : value);
+    }
+    if (ReadRegistryInt64(key, kNextRetryTimeValue, &int64_value)) {
+      preferences.next_retry_time = int64_value;
+    }
+    if (ReadRegistryInt64(key, kSnoozeUntilValue, &int64_value)) {
+      preferences.snooze_until = int64_value;
+    }
+    ReadRegistryString(key, kSnoozedVersionValue, &preferences.snoozed_version);
     RegCloseKey(key);
     return preferences;
   }
@@ -228,7 +291,13 @@ class RegistryPreferencesStore final : public UiPreferencesStore {
     }
     const bool all_default = !preferences.automatic_checks_answered &&
                              !preferences.automatic_downloads &&
-                             preferences.skipped_version.empty();
+                             preferences.skipped_version.empty() &&
+                             preferences.check_interval_seconds <= 0 &&
+                             preferences.last_check_time <= 0 &&
+                             preferences.consecutive_check_failures <= 0 &&
+                             preferences.next_retry_time <= 0 &&
+                             preferences.snooze_until <= 0 &&
+                             preferences.snoozed_version.empty();
     HKEY key = nullptr;
     if (all_default) {
       // Do not create a registry key on reset if nothing was ever persisted, and leave
@@ -240,6 +309,12 @@ class RegistryPreferencesStore final : public UiPreferencesStore {
       RegDeleteValueW(key, kAutomaticChecksValue);
       RegDeleteValueW(key, kAutomaticDownloadsValue);
       RegDeleteValueW(key, kSkippedVersionValue);
+      RegDeleteValueW(key, kCheckIntervalValue);
+      RegDeleteValueW(key, kLastCheckTimeValue);
+      RegDeleteValueW(key, kConsecutiveCheckFailuresValue);
+      RegDeleteValueW(key, kNextRetryTimeValue);
+      RegDeleteValueW(key, kSnoozeUntilValue);
+      RegDeleteValueW(key, kSnoozedVersionValue);
       RegCloseKey(key);
       return;
     }
@@ -248,15 +323,30 @@ class RegistryPreferencesStore final : public UiPreferencesStore {
       return;
     }
     if (preferences.automatic_checks_answered) {
-      WriteRegistryDword(key, kAutomaticChecksValue, preferences.automatic_checks);
+      WriteRegistryBool(key, kAutomaticChecksValue, preferences.automatic_checks);
     } else {
       RegDeleteValueW(key, kAutomaticChecksValue);
     }
-    WriteRegistryDword(key, kAutomaticDownloadsValue, preferences.automatic_downloads);
+    WriteRegistryBool(key, kAutomaticDownloadsValue, preferences.automatic_downloads);
     if (preferences.skipped_version.empty()) {
       RegDeleteValueW(key, kSkippedVersionValue);
     } else {
       WriteRegistryString(key, kSkippedVersionValue, preferences.skipped_version);
+    }
+    WriteRegistryOptionalInt64(key, kCheckIntervalValue, preferences.check_interval_seconds);
+    WriteRegistryOptionalInt64(key, kLastCheckTimeValue, preferences.last_check_time);
+    if (preferences.consecutive_check_failures > 0) {
+      WriteRegistryDword(key, kConsecutiveCheckFailuresValue,
+                         static_cast<DWORD>(preferences.consecutive_check_failures));
+    } else {
+      RegDeleteValueW(key, kConsecutiveCheckFailuresValue);
+    }
+    WriteRegistryOptionalInt64(key, kNextRetryTimeValue, preferences.next_retry_time);
+    WriteRegistryOptionalInt64(key, kSnoozeUntilValue, preferences.snooze_until);
+    if (preferences.snoozed_version.empty()) {
+      RegDeleteValueW(key, kSnoozedVersionValue);
+    } else {
+      WriteRegistryString(key, kSnoozedVersionValue, preferences.snoozed_version);
     }
     RegCloseKey(key);
   }

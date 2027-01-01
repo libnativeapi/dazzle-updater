@@ -164,6 +164,30 @@ external bool dazzle_updater_ui_check_for_updates();
 external bool dazzle_updater_ui_check_for_updates_in_background();
 
 @Native<Bool Function()>()
+external bool dazzle_updater_ui_check_for_updates_if_due();
+
+@Native<Bool Function()>()
+external bool dazzle_updater_ui_is_update_check_due();
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_next_update_check_delay_seconds();
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_last_update_check_time();
+
+@Native<Void Function(Int64)>()
+external void dazzle_updater_ui_set_update_check_interval(int seconds);
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_update_check_interval();
+
+@Native<Void Function(Int64)>()
+external void dazzle_updater_ui_snooze_update_reminder(int seconds);
+
+@Native<Int64 Function()>()
+external int dazzle_updater_ui_get_snooze_until();
+
+@Native<Bool Function()>()
 external bool dazzle_updater_ui_is_visible();
 
 @Native<Void Function(Pointer<Char>)>()

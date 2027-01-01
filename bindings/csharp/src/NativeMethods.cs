@@ -171,6 +171,32 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool dazzle_updater_ui_check_for_updates_if_due();
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool dazzle_updater_ui_is_update_check_due();
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_next_update_check_delay_seconds();
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_last_update_check_time();
+
+    [LibraryImport(Library)]
+    internal static partial void dazzle_updater_ui_set_update_check_interval(long seconds);
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_update_check_interval();
+
+    [LibraryImport(Library)]
+    internal static partial void dazzle_updater_ui_snooze_update_reminder(long seconds);
+
+    [LibraryImport(Library)]
+    internal static partial long dazzle_updater_ui_get_snooze_until();
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool dazzle_updater_ui_is_visible();
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]

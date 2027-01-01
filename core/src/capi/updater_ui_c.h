@@ -17,6 +17,38 @@ bool dazzle_updater_ui_check_for_updates(void);
 DAZZLE_EXPORT
 bool dazzle_updater_ui_check_for_updates_in_background(void);
 
+/// Check for updates silently only when a scheduled check is due.
+DAZZLE_EXPORT
+bool dazzle_updater_ui_check_for_updates_if_due(void);
+
+/// Whether a scheduled automatic update check is due right now.
+DAZZLE_EXPORT
+bool dazzle_updater_ui_is_update_check_due(void);
+
+/// Seconds remaining until the next scheduled automatic check is due.
+DAZZLE_EXPORT
+int64_t dazzle_updater_ui_get_next_update_check_delay_seconds(void);
+
+/// Unix epoch timestamp (in seconds) of the last successful update check.
+DAZZLE_EXPORT
+int64_t dazzle_updater_ui_get_last_update_check_time(void);
+
+/// Configure the interval between scheduled automatic update checks.
+DAZZLE_EXPORT
+void dazzle_updater_ui_set_update_check_interval(int64_t seconds);
+
+/// Get the effective interval between scheduled automatic update checks.
+DAZZLE_EXPORT
+int64_t dazzle_updater_ui_get_update_check_interval(void);
+
+/// Snooze ("remind later") automatic update prompts for a duration.
+DAZZLE_EXPORT
+void dazzle_updater_ui_snooze_update_reminder(int64_t seconds);
+
+/// Unix epoch timestamp (in seconds) until which update reminders are snoozed.
+DAZZLE_EXPORT
+int64_t dazzle_updater_ui_get_snooze_until(void);
+
 /// Whether one of the update windows is on screen.
 DAZZLE_EXPORT
 bool dazzle_updater_ui_is_visible(void);
@@ -98,8 +130,9 @@ void dazzle_updater_ui_set_automatic_downloads_allowed(bool allowed);
 DAZZLE_EXPORT
 bool dazzle_updater_ui_is_automatic_downloads_allowed(void);
 
-/// Forget what the user answered: the automatic-checks question, the
-///   automatic-downloads choice and the skipped version.
+/// Forget what the user answered and all persisted scheduling state: the
+///   automatic-checks question, the automatic-downloads choice, the skipped version,
+///   check interval, last check time, failure backoff, and remind-later snooze.
 DAZZLE_EXPORT
 void dazzle_updater_ui_reset_preferences(void);
 
